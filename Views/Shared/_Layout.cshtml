@@ -684,6 +684,10 @@
             <button class="btn btn-outline-primary btn-sm py-0 rounded-pill" style="font-size: 12px;" onclick="sendModernQuick('Gợi ý sách hay')">Gợi ý sách</button>
             <button class="btn btn-outline-primary btn-sm py-0 rounded-pill" style="font-size: 12px;" onclick="sendModernQuick('Quy định mượn sách')">Quy định mượn</button>
             <button class="btn btn-outline-primary btn-sm py-0 rounded-pill" style="font-size: 12px;" onclick="sendModernQuick('Tìm sách Clean Code')">Clean Code</button>
+            @if (User.IsInRole("Admin") || User.IsInRole("Librarian"))
+            {
+                <button class="btn btn-outline-danger btn-sm py-0 rounded-pill" style="font-size: 12px;" onclick="sendModernQuick('Lệnh quản trị')"><i class="bi bi-tools"></i> Lệnh quản trị</button>
+            }
         </div>
 
         <div class="p-2 bg-white border-top d-flex gap-2">
@@ -715,13 +719,51 @@
             sendModernMessage();
         }
 
+        function escapeChatHtml(t) {
+            return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+        }
+
+        function appendBotBubble(html, confirmToken) {
+            var container = document.getElementById("modernChatMessages");
+            var bubble = document.createElement("div");
+            bubble.className = "chat-bubble chat-bot-bubble";
+            bubble.innerHTML = html;
+            if (confirmToken) {
+                var box = document.createElement("div");
+                box.className = "mt-2 d-flex gap-2";
+                box.innerHTML = '<button type="button" class="btn btn-success btn-sm py-0">✔ Xác nhận</button>' +
+                                '<button type="button" class="btn btn-outline-secondary btn-sm py-0">✖ Hủy</button>';
+                var btns = box.querySelectorAll("button");
+                btns[0].onclick = function () { chatConfirm(confirmToken, true, box); };
+                btns[1].onclick = function () { chatConfirm(confirmToken, false, box); };
+                bubble.appendChild(box);
+            }
+            container.appendChild(bubble);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function chatConfirm(token, accept, box) {
+            box.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+            var formData = new FormData();
+            formData.append("token", token);
+            formData.append("accept", accept ? "true" : "false");
+            fetch('/Home/ChatBotConfirm', {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                body: formData
+            })
+            .then(res => res.json())
+            .then(data => { box.remove(); appendBotBubble(data.reply); })
+            .catch(() => { appendBotBubble('<span class="text-danger">Có lỗi kết nối, vui lòng thử lại!</span>'); });
+        }
+
         function sendModernMessage() {
             var input = document.getElementById("modernChatInput");
             var message = input.value.trim();
             if (!message) return;
 
             var container = document.getElementById("modernChatMessages");
-            container.innerHTML += '<div class="chat-bubble chat-user-bubble">' + message + '</div>';
+            container.insertAdjacentHTML('beforeend', '<div class="chat-bubble chat-user-bubble">' + escapeChatHtml(message) + '</div>');
             input.value = "";
             container.scrollTop = container.scrollHeight;
 
@@ -730,17 +772,12 @@
 
             fetch('/Home/ChatBot', {
                 method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 body: formData
             })
-            .then(res => res.json())
-            .then(data => {
-                container.innerHTML += '<div class="chat-bubble chat-bot-bubble">' + data.reply + '</div>';
-                container.scrollTop = container.scrollHeight;
-            })
-            .catch(err => {
-                container.innerHTML += '<div class="chat-bubble chat-bot-bubble text-danger">Có lỗi kết nối, vui lòng thử lại!</div>';
-                container.scrollTop = container.scrollHeight;
-            });
+            .then(res => res.ok ? res.json() : Promise.reject())
+            .then(data => appendBotBubble(data.reply, data.confirm))
+            .catch(() => { appendBotBubble('<span class="text-danger">Có lỗi kết nối, vui lòng thử lại!</span>'); });
         }
 
         // Mở Modal Xác Thực (Đăng Nhập hoặc Đăng Ký)

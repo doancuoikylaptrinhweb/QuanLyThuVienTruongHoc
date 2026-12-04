@@ -7,16 +7,20 @@ using System.Text;
 using System.Globalization;
 using LibraryManagement.Models;
 using LibraryManagement.Utilities;
+using LibraryManagement.Services;
+using System.Net;
 
 namespace LibraryManagement.Controllers
 {
     public class HomeController : Controller
     {
         private readonly DataContext _context;
+        private readonly ChatCommandService _chat;
 
-        public HomeController(DataContext context)
+        public HomeController(DataContext context, ChatCommandService chat)
         {
             _context = context;
+            _chat = chat;
         }
 
         // =====================================================================
@@ -216,6 +220,12 @@ namespace LibraryManagement.Controllers
                 return Json(new { reply = "Xin chào! Tôi có thể giúp gì cho bạn trong việc tìm sách và tra cứu hôm nay?" });
             }
 
+            // --- Lệnh quản trị (thêm/sửa/xóa...): chỉ Admin / Thủ thư, luôn cần bước xác nhận ---
+            if (_chat.LooksLikeWriteCommand(message) || IsChatHelpRequest(message))
+            {
+                return HandleStaffChatCommand(message);
+            }
+
             string msg = message.ToLower().Trim();
 
             if (msg.Contains("chào") || msg.Contains("hello") || msg.Contains("hi") || msg.Contains("bạn là ai"))
@@ -245,7 +255,7 @@ namespace LibraryManagement.Controllers
             if (matched != null)
             {
                 string authorName = authors.ContainsKey(matched.AuthorID) ? authors[matched.AuthorID] : "Tác giả thư viện";
-                return Json(new { reply = $"📖 Cuốn <strong>{matched.Title}</strong> của {authorName} hiện <strong>còn {matched.AvailableQuantity} cuốn</strong> trên kệ.<br/>📍 <em>Mã sách: {matched.Code}</em>." });
+                return Json(new { reply = $"📖 Cuốn <strong>{WebUtility.HtmlEncode(matched.Title)}</strong> của {WebUtility.HtmlEncode(authorName)} hiện <strong>còn {matched.AvailableQuantity} cuốn</strong> trên kệ.<br/>📍 <em>Mã sách: {WebUtility.HtmlEncode(matched.Code)}</em>." });
             }
 
             if (msg.Contains("sách") || msg.Contains("gợi ý") || msg.Contains("tìm") || msg.Contains("kho"))
@@ -255,7 +265,7 @@ namespace LibraryManagement.Controllers
                     string bookList = "Dưới đây là một số đầu sách đang sẵn sàng trên kệ:<br/>";
                     foreach (var b in activeBooks.Take(3))
                     {
-                        bookList += $"• <strong>{b.Title}</strong> (Còn: {b.AvailableQuantity} cuốn)<br/>";
+                        bookList += $"• <strong>{WebUtility.HtmlEncode(b.Title)}</strong> (Còn: {b.AvailableQuantity} cuốn)<br/>";
                     }
                     bookList += "<br/>👉 Bạn có thể dùng ô tìm kiếm trên trang chủ để tra cứu sách chi tiết!";
                     return Json(new { reply = bookList });
@@ -270,6 +280,81 @@ namespace LibraryManagement.Controllers
             {
                 reply = "Tôi đã ghi nhận câu hỏi của bạn. Bạn có thể hỏi tôi về: <em>'Gợi ý sách'</em>, <em>'Quy định mượn sách'</em> hoặc gõ tên sách để được trợ giúp ngay!"
             });
+        }
+
+        // ---------------------------------------------------------------------
+        // CHATBOT QUẢN TRỊ: thao tác dữ liệu qua lệnh (Admin / Thủ thư)
+        // ---------------------------------------------------------------------
+        private static bool IsChatHelpRequest(string message)
+        {
+            string m = (message ?? "").Trim().ToLowerInvariant();
+            return m == "lệnh quản trị" || m == "trợ giúp quản trị" || m == "hướng dẫn quản trị";
+        }
+
+        private ChatActor? GetChatActor()
+        {
+            if (User?.Identity?.IsAuthenticated != true) return null;
+            if (!int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out int uid)) return null;
+            string name = User.FindFirst(ClaimTypes.GivenName)?.Value ?? User.Identity?.Name ?? ("user" + uid);
+            string role = User.IsInRole("Admin") ? "Admin" : (User.IsInRole("Librarian") ? "Librarian" : "Reader");
+            return new ChatActor(uid, name, role);
+        }
+
+        // Chặn gửi chéo trang (CSRF): lệnh ghi phải đến từ fetch của trang này, có header tùy biến
+        private bool IsAjaxRequest() => Request.Headers["X-Requested-With"] == "XMLHttpRequest";
+
+        private IActionResult HandleStaffChatCommand(string message)
+        {
+            var actor = GetChatActor();
+            if (actor == null || !actor.IsStaff)
+            {
+                _chat.Audit(actor, message, "denied", "", "Từ chối: không có quyền Admin/Thủ thư", false);
+                return Json(new { reply = "🔒 Thao tác thêm / sửa / xóa dữ liệu qua chatbot chỉ dành cho <strong>Thủ thư và Quản trị viên</strong>. Vui lòng đăng nhập tài khoản quản trị." });
+            }
+            if (!IsAjaxRequest()) return BadRequest();
+
+            if (IsChatHelpRequest(message)) return Json(new { reply = ChatCommandService.HelpHtml() });
+
+            var cmd = _chat.Parse(message);
+            if (cmd == null)
+            {
+                return Json(new { reply = "Mình chưa hiểu lệnh này. " + ChatCommandService.HelpHtml() });
+            }
+            if (cmd.AdminOnly && !actor.IsAdmin)
+            {
+                _chat.Audit(actor, message, cmd.Kind, "", "Từ chối: lệnh chỉ dành cho Admin", false);
+                return Json(new { reply = "🔒 Lệnh này chỉ dành cho <strong>Admin</strong>. Thủ thư có thể dùng <code>ẩn sách MSxxxx</code> thay thế." });
+            }
+
+            var preview = _chat.Run(cmd, apply: false);   // Chỉ kiểm tra hợp lệ, CHƯA ghi gì vào CSDL
+            if (!preview.Success) return Json(new { reply = preview.Html });
+
+            string token = _chat.StorePending(actor, cmd, message);
+            return Json(new { reply = preview.Html + "<br/><em>Bạn có muốn thực hiện không?</em>", confirm = token });
+        }
+
+        [HttpPost]
+        public IActionResult ChatBotConfirm(string token, bool accept)
+        {
+            var actor = GetChatActor();
+            if (actor == null || !actor.IsStaff) return Json(new { reply = "🔒 Bạn cần đăng nhập tài khoản Thủ thư / Quản trị." });
+            if (!IsAjaxRequest()) return BadRequest();
+
+            var pending = _chat.TakePending(token, actor);
+            if (pending == null) return Json(new { reply = "⌛ Lệnh đã hết hạn hoặc đã được xử lý. Vui lòng gõ lại lệnh." });
+
+            if (!accept) return Json(new { reply = "Đã hủy thao tác. Dữ liệu không thay đổi." });
+
+            // Kiểm tra lại quyền tại thời điểm thực thi
+            if (pending.Command.AdminOnly && !actor.IsAdmin)
+            {
+                _chat.Audit(actor, pending.RawMessage, pending.Command.Kind, "", "Từ chối: lệnh chỉ dành cho Admin", false);
+                return Json(new { reply = "🔒 Lệnh này chỉ dành cho Admin." });
+            }
+
+            var result = _chat.Run(pending.Command, apply: true);
+            _chat.Audit(actor, pending.RawMessage, pending.Command.Kind, result.Target, result.Html, result.Success);
+            return Json(new { reply = result.Html });
         }
 
         // =====================================================================
