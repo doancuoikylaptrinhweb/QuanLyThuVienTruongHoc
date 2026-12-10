@@ -12,6 +12,10 @@ builder.Services.AddDbContext<DataContext>(options => options.UseSqlServer(conne
 // Cung cấp HttpContextAccessor để truy cập Cookie Claims an toàn
 builder.Services.AddHttpContextAccessor();
 
+// Chatbot quản trị: bộ nhớ đệm giữ lệnh chờ xác nhận + dịch vụ xử lý lệnh
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<LibraryManagement.Services.ChatCommandService>();
+
 // Cấu hình Cookie Authentication & Phân quyền
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -120,6 +124,7 @@ try
                 CREATE INDEX [IX_tblReaderNotification_User_Read] ON [dbo].[tblReaderNotification] ([UserID], [IsRead], [CreatedDate] DESC);
             END
 
+<<<<<<< HEAD
             IF OBJECT_ID('tblStaffNotification', 'U') IS NULL
             BEGIN
                 CREATE TABLE [dbo].[tblStaffNotification] (
@@ -141,6 +146,22 @@ try
                 );
                 CREATE UNIQUE INDEX [UX_tblStaffNotification_User_Event] ON [dbo].[tblStaffNotification] ([UserID], [EventKey]);
                 CREATE INDEX [IX_tblStaffNotification_User_Read] ON [dbo].[tblStaffNotification] ([UserID], [IsDeleted], [IsRead], [CreatedAt] DESC);
+=======
+            IF OBJECT_ID('tblChatAudit', 'U') IS NULL
+            BEGIN
+                CREATE TABLE [dbo].[tblChatAudit] (
+                    [AuditID] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                    [UserID] INT NULL,
+                    [UserName] NVARCHAR(100) NULL,
+                    [Role] NVARCHAR(30) NULL,
+                    [RawMessage] NVARCHAR(1000) NULL,
+                    [Action] NVARCHAR(50) NULL,
+                    [Target] NVARCHAR(200) NULL,
+                    [Result] NVARCHAR(1000) NULL,
+                    [Success] BIT NOT NULL DEFAULT 0,
+                    [CreatedDate] DATETIME NOT NULL DEFAULT GETDATE()
+                );
+>>>>>>> 22a421738e2c1227c3cdf84f9820774d9aea62e8
             END
         ");
     }
