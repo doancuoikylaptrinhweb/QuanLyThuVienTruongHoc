@@ -199,7 +199,12 @@ var homeCategories = categories == null
                 <i class="bi bi-book-half text-primary me-2"></i> Kho Sách Đang Sẵn Sàng Phục Vụ
             </h4>
             <div class="text-muted small">
-                Hiển thị <strong>@Model.Count</strong> đầu sách nổi bật (Tổng <strong>@(ViewBag.TotalBooks ?? Model.Count)</strong> đầu sách trong kho)
+                @{
+                    int totalFiltered = ViewBag.TotalFilteredBooks is int tf ? tf : Model.Count;
+                    int curPage = ViewBag.CurrentPage is int cp ? cp : 1;
+                    int totPages = ViewBag.TotalPages is int tp ? tp : 1;
+                }
+                Hiển thị <strong>@Model.Count</strong> / <strong>@totalFiltered</strong> đầu sách (Trang <strong>@curPage/@totPages</strong>)
             </div>
         </div>
 
@@ -236,7 +241,7 @@ var homeCategories = categories == null
                             </a>
                             <!-- Badge Mã sách (Top-left) -->
                             <div class="position-absolute top-0 start-0 m-2">
-                                <span class="badge" style="background: rgba(37, 99, 235, 0.92); backdrop-filter: blur(4px); font-size: 11px; font-weight: 700; letter-spacing: 0.3px;">
+                                <span class="badge" style="background: rgba(79, 70, 229, 0.92); backdrop-filter: blur(4px); font-size: 11px; font-weight: 700; letter-spacing: 0.3px;">
                                     @item.Code
                                 </span>
                             </div>
@@ -288,6 +293,41 @@ var homeCategories = categories == null
             }
         }
     </div>
+
+    @if (totPages > 1)
+    {
+        <nav aria-label="Phân trang kho sách" class="mt-4 d-flex justify-content-center">
+            <ul class="pagination pagination-sm flex-wrap gap-1 mb-0">
+                <li class="page-item @(curPage <= 1 ? "disabled" : "")">
+                    <a class="page-link px-3 py-2 fw-semibold"
+                       href="@Url.Action("Index", "Home", new { searchString = ViewBag.SearchString, categoryId = ViewBag.SelectedCategory, page = curPage - 1 })#kho-sach">
+                        <i class="bi bi-chevron-left"></i> Trước
+                    </a>
+                </li>
+                @for (int p = 1; p <= totPages; p++)
+                {
+                    if (totPages > 7 && Math.Abs(p - curPage) > 2 && p != 1 && p != totPages)
+                    {
+                        if (p == 2 || p == totPages - 1)
+                        {
+                            <li class="page-item disabled"><span class="page-link px-2 py-2">...</span></li>
+                        }
+                        continue;
+                    }
+                    <li class="page-item @(p == curPage ? "active" : "")">
+                        <a class="page-link px-3 py-2 fw-semibold"
+                           href="@Url.Action("Index", "Home", new { searchString = ViewBag.SearchString, categoryId = ViewBag.SelectedCategory, page = p })#kho-sach">@p</a>
+                    </li>
+                }
+                <li class="page-item @(curPage >= totPages ? "disabled" : "")">
+                    <a class="page-link px-3 py-2 fw-semibold"
+                       href="@Url.Action("Index", "Home", new { searchString = ViewBag.SearchString, categoryId = ViewBag.SelectedCategory, page = curPage + 1 })#kho-sach">
+                        Sau <i class="bi bi-chevron-right"></i>
+                    </a>
+                </li>
+            </ul>
+        </nav>
+    }
 </div>
 
 <!-- MODAL: XEM TẤT CẢ THỂ LOẠI SÁCH -->

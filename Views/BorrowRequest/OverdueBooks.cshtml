@@ -4,126 +4,319 @@
 @{
     ViewData["Title"] = "Danh Sách Sách Quá Hạn Chưa Trả - Thư Viện Số";
     var user = ViewBag.CurrentUser as tblUser;
+    int maxOverdueDays = Model.Any() ? Model.Max(x => x.OverdueDays) : 0;
+    int pendingReturnCount = Model.Count(x => !x.CanRequestReturn);
 }
 
-<div class="page-banner-header">
-    <div class="row align-items-center g-3">
-        <div class="col-md-8">
-            <span class="badge bg-danger bg-opacity-75 text-white rounded-pill px-3 py-2 mb-2">
-                <i class="bi bi-exclamation-triangle-fill me-1"></i> CẢNH BÁO QUÁ HẠN CÁ NHÂN
-            </span>
-            <h1 class="fw-bold mb-1" style="font-size: 1.9rem;">Danh Sách Sách Quá Hạn Chưa Trả</h1>
-            <p class="text-white-50 mb-0">
-                Độc giả: <strong class="text-white">@(user?.FullName ?? user?.UserName)</strong> &bull;
-                Mã bạn đọc: <strong class="text-white">@(user?.Code)</strong>
-            </p>
+<style>
+    /* Tùy chỉnh giao diện chuyên biệt cho trang Quá hạn */
+    .overdue-hero {
+        background: linear-gradient(135deg, #991b1b 0%, #dc2626 55%, #ef4444 100%);
+        border-radius: 1.25rem;
+        padding: 2rem;
+        color: #fff;
+        position: relative;
+        overflow: hidden;
+        box-shadow: 0 10px 25px -5px rgba(220, 38, 38, 0.25);
+    }
+    .overdue-hero::after {
+        content: "\F33A"; /* Bootstrap icon exclamation-triangle */
+        font-family: "bootstrap-icons";
+        position: absolute;
+        right: -15px;
+        bottom: -35px;
+        font-size: 11rem;
+        color: rgba(255, 255, 255, 0.08);
+        pointer-events: none;
+    }
+    .stat-mini-card {
+        background: #fff;
+        border: 1px solid #f1f5f9;
+        border-radius: 1rem;
+        padding: 1.25rem;
+        transition: all 0.2s ease;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.02);
+    }
+    .stat-mini-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(0,0,0,0.06);
+    }
+    .stat-icon-box {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.35rem;
+        flex-shrink: 0;
+    }
+    .modern-card-surface {
+        background: #ffffff;
+        border-radius: 1.25rem;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.04);
+        padding: 1.5rem;
+    }
+    .table-custom thead th {
+        background-color: #f8fafc;
+        color: #475569;
+        font-weight: 600;
+        text-transform: uppercase;
+        font-size: 0.75rem;
+        letter-spacing: 0.04em;
+        border-bottom: 2px solid #e2e8f0;
+        padding: 0.9rem 1rem;
+        white-space: nowrap;
+    }
+    .table-custom tbody td {
+        padding: 1rem;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+    }
+    .table-custom tbody tr:hover {
+        background-color: #fffafb;
+    }
+    .book-title-cell {
+        max-width: 260px;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        line-height: 1.4;
+    }
+    .policy-notice {
+        background: linear-gradient(to right, #fef2f2, #fff1f2);
+        border-left: 4px solid #dc2626;
+        border-radius: 0.75rem;
+        padding: 1rem 1.25rem;
+        color: #991b1b;
+    }
+    .btn-return-action {
+        transition: all 0.2s ease;
+        box-shadow: 0 2px 6px rgba(220, 38, 38, 0.25);
+    }
+    .btn-return-action:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 4px 12px rgba(220, 38, 38, 0.35);
+    }
+</style>
+
+<div class="container-fluid px-0">
+    <!-- Banner Header -->
+    <div class="overdue-hero mb-4">
+        <div class="row align-items-center g-3 position-relative" style="z-index: 1;">
+            <div class="col-lg-8">
+                <span class="badge bg-white text-danger rounded-pill px-3 py-2 mb-3 fw-bold shadow-sm">
+                    <i class="bi bi-exclamation-triangle-fill me-1"></i> CẢNH BÁO QUÁ HẠN CÁ NHÂN
+                </span>
+                <h1 class="fw-bold mb-2 text-white" style="font-size: 1.85rem; letter-spacing: -0.02em;">
+                    Danh Sách Sách Quá Hạn Chưa Trả
+                </h1>
+                <div class="d-flex flex-wrap align-items-center gap-3 text-white-50 small mt-2">
+                    <span>
+                        <i class="bi bi-person-badge me-1 text-white"></i>
+                        Độc giả: <strong class="text-white">@(user?.FullName ?? user?.UserName)</strong>
+                    </span>
+                    <span class="d-none d-sm-inline">&bull;</span>
+                    <span>
+                        <i class="bi bi-upc-scan me-1 text-white"></i>
+                        Mã bạn đọc: <span class="badge bg-dark bg-opacity-25 text-white border border-white border-opacity-25 ms-1">@(user?.Code)</span>
+                    </span>
+                </div>
+            </div>
+            <div class="col-lg-4 text-lg-end">
+                <a href="/Profile" class="btn btn-light rounded-pill px-4 py-2 fw-semibold text-danger shadow-sm">
+                    <i class="bi bi-person-lines-fill me-1"></i> Về Hồ sơ &amp; Phiếu mượn
+                </a>
+            </div>
         </div>
-        <div class="col-md-4 text-md-end">
-            <a href="/Profile" class="btn btn-light rounded-pill px-4 py-2 fw-semibold text-primary shadow-sm">
-                <i class="bi bi-person-lines-fill me-1"></i> Về Hồ sơ &amp; Phiếu mượn
+    </div>
+
+    <!-- Thông báo TempData -->
+    @if (TempData["Success"] != null)
+    {
+        <div class="alert alert-success alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4 d-flex align-items-center" role="alert">
+            <i class="bi bi-check-circle-fill fs-5 me-2"></i>
+            <div>@TempData["Success"]</div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    }
+    @if (TempData["Error"] != null)
+    {
+        <div class="alert alert-danger alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4 d-flex align-items-center" role="alert">
+            <i class="bi bi-exclamation-triangle-fill fs-5 me-2"></i>
+            <div>@TempData["Error"]</div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    }
+
+    <!-- Thẻ tóm tắt nhanh (Chỉ hiện khi có sách quá hạn) -->
+    @if (Model.Count > 0)
+    {
+        <div class="row g-3 mb-4">
+            <div class="col-md-4">
+                <div class="stat-mini-card d-flex align-items-center gap-3">
+                    <div class="stat-icon-box bg-danger-subtle text-danger">
+                        <i class="bi bi-journal-x"></i>
+                    </div>
+                    <div>
+                        <div class="text-muted small fw-medium">Tổng sách quá hạn</div>
+                        <div class="fs-4 fw-bold text-dark">@Model.Count <span class="fs-6 fw-normal text-muted">cuốn</span></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="stat-mini-card d-flex align-items-center gap-3">
+                    <div class="stat-icon-box bg-warning-subtle text-warning-emphasis">
+                        <i class="bi bi-clock-history"></i>
+                    </div>
+                    <div>
+                        <div class="text-muted small fw-medium">Trễ hạn lâu nhất</div>
+                        <div class="fs-4 fw-bold text-danger">@maxOverdueDays <span class="fs-6 fw-normal text-muted">ngày</span></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="stat-mini-card d-flex align-items-center gap-3">
+                    <div class="stat-icon-box bg-primary-subtle text-primary">
+                        <i class="bi bi-hourglass-split"></i>
+                    </div>
+                    <div>
+                        <div class="text-muted small fw-medium">Đang chờ duyệt trả</div>
+                        <div class="fs-4 fw-bold text-dark">@pendingReturnCount <span class="fs-6 fw-normal text-muted">phiếu</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Khung nội dung chính -->
+    <div class="modern-card-surface">
+        <div class="d-flex flex-wrap justify-content-between align-items-center pb-3 mb-3 border-bottom gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <div class="rounded-3 bg-danger-subtle text-danger p-2 d-inline-flex">
+                    <i class="bi bi-journal-x fs-5"></i>
+                </div>
+                <div>
+                    <h5 class="fw-bold text-dark mb-0">
+                        Các cuốn sách quá hạn chưa hoàn trả
+                        <span class="badge bg-danger rounded-pill ms-2 align-middle" style="font-size: 0.75rem;">@Model.Count cuốn</span>
+                    </h5>
+                </div>
+            </div>
+            <a href="/Lookup" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-2 fw-semibold">
+                <i class="bi bi-search me-1"></i> Tra cứu kho sách
             </a>
         </div>
-    </div>
-</div>
 
-@if (TempData["Success"] != null)
-{
-    <div class="alert alert-success alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4" role="alert">
-        <i class="bi bi-check-circle-fill me-2"></i>@TempData["Success"]
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-}
-@if (TempData["Error"] != null)
-{
-    <div class="alert alert-danger alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4" role="alert">
-        <i class="bi bi-exclamation-triangle-fill me-2"></i>@TempData["Error"]
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-}
-
-<div class="section-surface">
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-        <h5 class="fw-bold text-dark mb-0">
-            <i class="bi bi-journal-x text-danger me-2"></i>Các cuốn sách quá hạn chưa hoàn trả
-            <span class="badge bg-danger rounded-pill ms-2">@Model.Count cuốn</span>
-        </h5>
-        <a href="/Lookup" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold">
-            <i class="bi bi-search me-1"></i> Tra cứu kho sách
-        </a>
-    </div>
-
-    @if (Model.Count == 0)
-    {
-        <div class="text-center py-5">
-            <div class="rounded-circle bg-success-subtle text-success d-inline-flex align-items-center justify-content-center mb-3" style="width: 72px; height: 72px;">
-                <i class="bi bi-check2-circle fs-1"></i>
+        @if (Model.Count == 0)
+        {
+            <div class="text-center py-5 my-2">
+                <div class="rounded-circle bg-success-subtle text-success d-inline-flex align-items-center justify-content-center mb-3 shadow-sm" style="width: 80px; height: 80px;">
+                    <i class="bi bi-check2-circle" style="font-size: 2.5rem;"></i>
+                </div>
+                <h5 class="fw-bold text-dark mb-2">Không có sách quá hạn chưa trả</h5>
+                <p class="text-muted small mx-auto mb-4" style="max-width: 420px;">
+                    Tất cả phiếu mượn của bạn đều đang đúng hạn hoặc đã hoàn trả đầy đủ.
+                </p>
+                <a href="/Profile" class="btn btn-primary rounded-pill px-4 py-2 fw-semibold shadow-sm">
+                    <i class="bi bi-clock-history me-1"></i> Xem lịch sử mượn trả
+                </a>
             </div>
-            <h5 class="fw-bold text-dark">Không có sách quá hạn chưa trả</h5>
-            <p class="text-muted small mb-3">Tất cả phiếu mượn của bạn đều đang đúng hạn hoặc đã hoàn trả đầy đủ.</p>
-            <a href="/Profile" class="btn btn-primary rounded-pill px-4 fw-semibold">Xem lịch sử mượn trả</a>
-        </div>
-    }
-    else
-    {
-        <div class="alert alert-danger border-0 rounded-4 mb-3 small">
-            <i class="bi bi-info-circle-fill me-1"></i>
-            Theo quy định thư viện, khi có sách quá hạn chưa trả, bạn sẽ tạm thời chưa thể đăng ký mượn thêm sách mới cho đến khi hoàn tất trả sách tại quầy.
-        </div>
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0" style="font-size: 14px;">
-                <thead class="table-light">
-                    <tr>
-                        <th>Mã phiếu</th>
-                        <th>Mã sách</th>
-                        <th>Tên sách</th>
-                        <th>Ngày mượn</th>
-                        <th>Hạn trả</th>
-                        <th>Quá hạn</th>
-                        <th>Trạng thái phiếu</th>
-                        <th class="text-end">Thao tác</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var item in Model)
-                    {
-                        string sevBadge = item.SeverityLevel == "Nghiêm trọng"
-                            ? "bg-danger text-white"
-                            : (item.SeverityLevel == "Cảnh báo" ? "bg-warning text-dark" : "bg-info-subtle text-info-emphasis");
+        }
+        else
+        {
+            <div class="policy-notice mb-4 small d-flex align-items-start gap-2">
+                <i class="bi bi-info-circle-fill fs-5 text-danger flex-shrink-0 mt-0"></i>
+                <div>
+                    Theo quy định thư viện, khi có sách quá hạn chưa trả, bạn sẽ tạm thời chưa thể đăng ký mượn thêm sách mới cho đến khi hoàn tất trả sách tại quầy.
+                </div>
+            </div>
 
+            <div class="table-responsive rounded-3 border">
+                <table class="table table-custom table-hover align-middle mb-0" style="font-size: 14px;">
+                    <thead>
                         <tr>
-                            <td><span class="badge" style="background: #eef2ff; color: #4338ca;">@item.TicketCode</span></td>
-                            <td><span class="badge bg-light text-primary border">@item.BookCode</span></td>
-                            <td class="fw-semibold text-dark">@item.BookTitle</td>
-                            <td>@item.BorrowDate.ToString("dd/MM/yyyy")</td>
-                            <td class="text-danger fw-semibold">@item.DueDate.ToString("dd/MM/yyyy")</td>
-                            <td>
-                                <span class="badge @sevBadge rounded-pill px-3 py-1">
-                                    Quá hạn @item.OverdueDays ngày (@item.SeverityLevel)
-                                </span>
-                            </td>
-                            <td>
-                                <span class="badge rounded-pill @(item.TicketStatus == "Chờ duyệt trả" ? "bg-warning-subtle text-warning-emphasis" : "bg-danger-subtle text-danger") px-3 py-1">
-                                    @item.TicketStatus
-                                </span>
-                            </td>
-                            <td class="text-end">
-                                @if (item.CanRequestReturn)
-                                {
-                                    <form method="post" action="/BorrowRequest/RequestReturn/@item.TicketID" class="d-inline" onsubmit="return confirm('Xác nhận gửi yêu cầu trả sách cho phiếu @item.TicketCode?');">
-                                        <button type="submit" class="btn btn-sm btn-danger rounded-pill px-3 fw-semibold">
-                                            <i class="bi bi-arrow-return-left me-1"></i> Gửi yêu cầu trả
-                                        </button>
-                                    </form>
-                                }
-                                else
-                                {
-                                    <span class="text-muted small">Đang chờ thủ thư duyệt trả</span>
-                                }
-                            </td>
+                            <th>Mã phiếu</th>
+                            <th>Mã sách</th>
+                            <th>Tên sách</th>
+                            <th>Ngày mượn</th>
+                            <th>Hạn trả</th>
+                            <th>Quá hạn</th>
+                            <th>Trạng thái phiếu</th>
+                            <th class="text-end">Thao tác</th>
                         </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    }
+                    </thead>
+                    <tbody>
+                        @foreach (var item in Model)
+                        {
+                            string sevBadge = item.SeverityLevel == "Nghiêm trọng"
+                                ? "bg-danger text-white shadow-sm"
+                                : (item.SeverityLevel == "Cảnh báo" ? "bg-warning text-dark" : "bg-info-subtle text-info-emphasis");
+
+                            <tr>
+                                <td>
+                                    <span class="badge fw-semibold px-2.5 py-1.5" style="background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe;">
+                                        #@item.TicketCode
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="badge bg-light text-primary border fw-medium">
+                                        @item.BookCode
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="fw-semibold text-dark book-title-cell" title="@item.BookTitle">
+                                        @item.BookTitle
+                                    </div>
+                                </td>
+                                <td class="text-muted">
+                                    <i class="bi bi-calendar3 me-1 small"></i>@item.BorrowDate.ToString("dd/MM/yyyy")
+                                </td>
+                                <td class="text-danger fw-semibold">
+                                    <i class="bi bi-calendar-x me-1 small"></i>@item.DueDate.ToString("dd/MM/yyyy")
+                                </td>
+                                <td>
+                                    <span class="badge @sevBadge rounded-pill px-3 py-1.5">
+                                        <i class="bi bi-exclamation-circle me-1"></i>Quá hạn @item.OverdueDays ngày (@item.SeverityLevel)
+                                    </span>
+                                </td>
+                                <td>
+                                    @if (item.TicketStatus == "Chờ duyệt trả")
+                                    {
+                                        <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-1.5">
+                                            <i class="bi bi-hourglass-split me-1"></i>@item.TicketStatus
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle px-3 py-1.5">
+                                            <i class="bi bi-x-circle me-1"></i>@item.TicketStatus
+                                        </span>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    @if (item.CanRequestReturn)
+                                    {
+                                        <form method="post" action="/BorrowRequest/RequestReturn/@item.TicketID" class="d-inline" onsubmit="return confirm('Xác nhận gửi yêu cầu trả sách cho phiếu @item.TicketCode?');">
+                                            <button type="submit" class="btn btn-sm btn-danger rounded-pill px-3 py-1.5 fw-semibold btn-return-action">
+                                                <i class="bi bi-arrow-return-left me-1"></i> Gửi yêu cầu trả
+                                            </button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-light text-muted border rounded-pill px-3 py-1.5 fw-normal">
+                                            <i class="bi bi-clock me-1"></i>Đang chờ thủ thư duyệt trả
+                                        </span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
 </div>

@@ -18,6 +18,7 @@ namespace LibraryManagement.Models
         public int Quantity { get; set; }
         public int AvailableQuantity { get; set; }
         public string? Images { get; set; }
+        [Column(TypeName = "nvarchar(MAX)")]
         public string? Summary { get; set; }
         public string? Contents { get; set; }
         public int PostOrder { get; set; }
