@@ -28,6 +28,8 @@ namespace LibraryManagement.Areas.Admin.Controllers
             // 1. Thống kê số liệu thời gian thực từ Database (chỉ tính sách đang lưu hành IsActive == true)
             int bookCount = _context.Books.Count(b => b.IsActive == true);
             int copyCount = _context.Books.Where(b => b.IsActive == true).Sum(b => (int?)b.Quantity) ?? 0;
+            int authorCount = _context.Authors.Count(a => a.IsActive == true);
+            int publisherCount = _context.Publishers.Count(p => p.IsActive == true);
 
             var activeBorrowStatuses = new[] { "Đang mượn", "Trả một phần", "Quá hạn", "Chờ duyệt trả" };
             int borrowingTicketCount = _context.BorrowTickets
@@ -50,6 +52,8 @@ namespace LibraryManagement.Areas.Admin.Controllers
 
             ViewBag.TotalBooks = bookCount;
             ViewBag.TotalCopies = copyCount;
+            ViewBag.TotalAuthors = authorCount;
+            ViewBag.TotalPublishers = publisherCount;
             ViewBag.TotalBorrowing = borrowingTicketCount;
             ViewBag.TotalBorrowingBooks = borrowingBookCount;
             ViewBag.TotalOverdue = overdueCount;

@@ -32,6 +32,60 @@
         </div>
     </div>
 
+    <!-- Thống kê tác giả, sách và nhà xuất bản -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-md-4">
+            <a href="/Admin/Author" class="text-decoration-none">
+                <div class="card border-0 shadow-sm rounded-4 h-100 bg-white p-3">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <div class="display-6 fw-bold lh-1 mb-2" style="font-size: 32px; color: #7c3aed;">@(ViewBag.TotalAuthors ?? 0)</div>
+                            <div class="text-muted small fw-medium" style="font-size: 13px;">Tác giả đang hoạt động</div>
+                        </div>
+                        <div class="rounded-3 d-flex align-items-center justify-content-center"
+                             style="width: 48px; height: 48px; background: #f5f3ff; color: #7c3aed; font-size: 22px;">
+                            <i class="bi bi-person-badge"></i>
+                        </div>
+                    </div>
+                </div>
+            </a>
+        </div>
+
+        <div class="col-12 col-md-4">
+            <a href="/Admin/Book" class="text-decoration-none">
+                <div class="card border-0 shadow-sm rounded-4 h-100 bg-white p-3">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <div class="display-6 fw-bold lh-1 mb-2" style="font-size: 32px; color: #2563eb;">@(ViewBag.TotalBooks ?? 0)</div>
+                            <div class="text-muted small fw-medium" style="font-size: 13px;">Sách đang lưu hành (@(ViewBag.TotalCopies ?? 0) bản)</div>
+                        </div>
+                        <div class="rounded-3 d-flex align-items-center justify-content-center"
+                             style="width: 48px; height: 48px; background: #eff6ff; color: #2563eb; font-size: 22px;">
+                            <i class="bi bi-book"></i>
+                        </div>
+                    </div>
+                </div>
+            </a>
+        </div>
+
+        <div class="col-12 col-md-4">
+            <a href="/Admin/Publisher" class="text-decoration-none">
+                <div class="card border-0 shadow-sm rounded-4 h-100 bg-white p-3">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <div class="display-6 fw-bold lh-1 mb-2" style="font-size: 32px; color: #0891b2;">@(ViewBag.TotalPublishers ?? 0)</div>
+                            <div class="text-muted small fw-medium" style="font-size: 13px;">Nhà xuất bản đang hoạt động</div>
+                        </div>
+                        <div class="rounded-3 d-flex align-items-center justify-content-center"
+                             style="width: 48px; height: 48px; background: #ecfeff; color: #0891b2; font-size: 22px;">
+                            <i class="bi bi-building"></i>
+                        </div>
+                    </div>
+                </div>
+            </a>
+        </div>
+    </div>
+
     <!-- 4 Statistic Cards in a row -->
     <div class="row g-3 mb-4">
         <!-- Card 1: Tổng đầu sách -->
