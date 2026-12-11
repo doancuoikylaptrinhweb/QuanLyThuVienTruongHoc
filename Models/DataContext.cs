@@ -21,5 +21,6 @@ namespace LibraryManagement.Models
 
         public DbSet<tblStaffNotification> StaffNotifications { get; set; }
         public DbSet<tblChatAudit> ChatAudits { get; set; }
+        public DbSet<tblKnowledgeChunk> KnowledgeChunks { get; set; }
     }
 }

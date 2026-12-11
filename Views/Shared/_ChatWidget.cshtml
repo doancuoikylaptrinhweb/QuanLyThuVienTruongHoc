@@ -1,0 +1,321 @@
+<style>
+    #lib-chat-toggle {
+        position: fixed;
+        bottom: 24px;
+        right: 24px;
+        z-index: 9999;
+        width: 58px;
+        height: 58px;
+        border-radius: 50%;
+        border: 0;
+        background: linear-gradient(135deg, #4f46e5, #7c3aed);
+        color: #fff;
+        font-size: 24px;
+        cursor: pointer;
+        box-shadow: 0 8px 24px rgba(79, 70, 229, 0.35);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform 0.2s ease;
+    }
+    #lib-chat-toggle:hover { transform: scale(1.06); }
+
+    #lib-chat-box {
+        position: fixed;
+        bottom: 94px;
+        right: 24px;
+        z-index: 9999;
+        width: 390px;
+        max-width: calc(100vw - 32px);
+        height: 540px;
+        max-height: calc(100vh - 120px);
+        display: none;
+        flex-direction: column;
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        box-shadow: 0 16px 40px rgba(15, 23, 42, 0.22);
+        overflow: hidden;
+    }
+
+    #lib-chat-header {
+        padding: 12px 14px;
+        background: linear-gradient(135deg, #4f46e5, #7c3aed);
+        color: #fff;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    #lib-chat-messages {
+        flex: 1;
+        overflow-y: auto;
+        padding: 12px;
+        background: #f8fafc;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .lib-msg {
+        padding: 9px 12px;
+        border-radius: 12px;
+        max-width: 88%;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        font-size: 13.5px;
+        line-height: 1.45;
+    }
+    .lib-msg.user {
+        background: #4f46e5;
+        color: #fff;
+        align-self: flex-end;
+        border-bottom-right-radius: 4px;
+    }
+    .lib-msg.bot {
+        background: #fff;
+        color: #1e293b;
+        border: 1px solid #e2e8f0;
+        align-self: flex-start;
+        border-bottom-left-radius: 4px;
+    }
+    .lib-msg.thinking {
+        color: #64748b;
+        font-style: italic;
+    }
+
+    .lib-sources {
+        align-self: flex-start;
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        border-radius: 10px;
+        padding: 6px 10px;
+        font-size: 12px;
+        max-width: 88%;
+    }
+    .lib-sources-title {
+        font-weight: 700;
+        color: #1e40af;
+        margin-bottom: 2px;
+    }
+    .lib-sources a {
+        display: block;
+        color: #2563eb;
+        text-decoration: underline;
+        margin-top: 2px;
+    }
+
+    .lib-quick-wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 4px;
+    }
+    .lib-quick-btn {
+        border: 1px solid #c7d2fe;
+        background: #fff;
+        color: #4338ca;
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 12px;
+        cursor: pointer;
+        text-align: left;
+    }
+    .lib-quick-btn:hover { background: #eef2ff; }
+
+    #lib-chat-form {
+        display: flex;
+        gap: 8px;
+        padding: 10px;
+        background: #fff;
+        border-top: 1px solid #e2e8f0;
+    }
+    #lib-chat-input {
+        flex: 1;
+        border: 1px solid #cbd5e1;
+        border-radius: 999px;
+        padding: 7px 14px;
+        font-size: 13.5px;
+        outline: none;
+    }
+    #lib-chat-input:focus { border-color: #4f46e5; }
+    #lib-chat-send {
+        border: 0;
+        background: #4f46e5;
+        color: #fff;
+        border-radius: 50%;
+        width: 36px;
+        height: 36px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+    }
+    #lib-chat-send:disabled { opacity: 0.6; cursor: not-allowed; }
+</style>
+
+<button id="lib-chat-toggle" type="button" aria-label="Mở Trợ lý AI Thư viện" title="Trợ lý AI Thư viện 24/7">
+    <i class="bi bi-robot"></i>
+</button>
+
+<div id="lib-chat-box" role="dialog" aria-label="Trợ lý AI Thư viện">
+    <div id="lib-chat-header">
+        <div class="d-flex align-items-center gap-2">
+            <div class="rounded-circle bg-white text-primary d-flex align-items-center justify-content-center" style="width: 32px; height: 32px;">
+                <i class="bi bi-robot fs-5"></i>
+            </div>
+            <div>
+                <div class="fw-bold" style="font-size: 14px;">Trợ Lý AI Thư Viện</div>
+                <div style="font-size: 11px; opacity: 0.85;">Hybrid RAG + Function Calling</div>
+            </div>
+        </div>
+        <div class="d-flex align-items-center gap-1">
+            <button id="lib-chat-reset" type="button" class="btn btn-sm text-white border border-white border-opacity-25 rounded-pill px-2 py-0" style="font-size: 11.5px;" title="Làm mới hội thoại">
+                <i class="bi bi-arrow-clockwise"></i> Làm mới
+            </button>
+            <button id="lib-chat-close" type="button" class="btn btn-sm text-white p-1 border-0" aria-label="Đóng chat">
+                <i class="bi bi-x-lg"></i>
+            </button>
+        </div>
+    </div>
+
+    <div id="lib-chat-messages"></div>
+
+    <form id="lib-chat-form" autocomplete="off">
+        <input id="lib-chat-input" type="text" maxlength="500" placeholder="Hỏi về sách, tồn kho, nội quy, phiếu mượn..." />
+        <button id="lib-chat-send" type="submit" aria-label="Gửi tin nhắn">
+            <i class="bi bi-send-fill" style="font-size: 13px;"></i>
+        </button>
+    </form>
+</div>
+
+<script>
+(function () {
+    const toggleBtn = document.getElementById('lib-chat-toggle');
+    const closeBtn = document.getElementById('lib-chat-close');
+    const resetBtn = document.getElementById('lib-chat-reset');
+    const box = document.getElementById('lib-chat-box');
+    const list = document.getElementById('lib-chat-messages');
+    const form = document.getElementById('lib-chat-form');
+    const input = document.getElementById('lib-chat-input');
+    const sendBtn = document.getElementById('lib-chat-send');
+
+    const quickPrompts = [
+        'Thư viện hiện có những loại sách nào?',
+        'Tìm sách lập trình C#.',
+        'Hướng dẫn cách mượn sách.',
+        'Tôi đang mượn những cuốn sách nào?',
+        'Làm sao để biết sách còn trong kho?',
+        'Quy định trả sách quá hạn như thế nào?'
+    ];
+
+    function addMsg(text, cls) {
+        const div = document.createElement('div');
+        div.className = 'lib-msg ' + cls;
+        div.textContent = text;
+        list.appendChild(div);
+        list.scrollTop = list.scrollHeight;
+        return div;
+    }
+
+    function safeUrl(u) {
+        return (typeof u === 'string' && u.startsWith('/') && !u.startsWith('//')) ? u : '#';
+    }
+
+    function renderSources(sources) {
+        if (!Array.isArray(sources) || sources.length === 0) return;
+        const wrap = document.createElement('div');
+        wrap.className = 'lib-sources';
+
+        const title = document.createElement('div');
+        title.className = 'lib-sources-title';
+        title.textContent = 'Nguồn tham khảo:';
+        wrap.appendChild(title);
+
+        sources.forEach(function (s) {
+            const a = document.createElement('a');
+            a.href = safeUrl(s.url);
+            a.target = '_blank';
+            a.rel = 'noopener';
+            a.textContent = (s.label || 'Nguồn') + ': ' + (s.title || '');
+            wrap.appendChild(a);
+        });
+
+        list.appendChild(wrap);
+        list.scrollTop = list.scrollHeight;
+    }
+
+    function showWelcome() {
+        list.innerHTML = '';
+        addMsg('Xin chào! Mình là Trợ lý AI Thư viện. Mình có thể tra cứu sách, kiểm tra tồn kho thực tế, giải đáp nội quy và kiểm tra phiếu mượn của bạn.', 'bot');
+
+        const qWrap = document.createElement('div');
+        qWrap.className = 'lib-quick-wrap';
+        quickPrompts.forEach(function (q) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'lib-quick-btn';
+            btn.textContent = q;
+            btn.addEventListener('click', function () {
+                input.value = q;
+                form.dispatchEvent(new Event('submit'));
+            });
+            qWrap.appendChild(btn);
+        });
+        list.appendChild(qWrap);
+    }
+
+    function toggleChat(open) {
+        const isOpen = (open !== undefined) ? open : (box.style.display !== 'flex');
+        box.style.display = isOpen ? 'flex' : 'none';
+        if (isOpen) {
+            if (!list.hasChildNodes()) showWelcome();
+            input.focus();
+        }
+    }
+
+    toggleBtn.addEventListener('click', function () { toggleChat(); });
+    closeBtn.addEventListener('click', function () { toggleChat(false); });
+
+    resetBtn.addEventListener('click', async function () {
+        try { await fetch('/api/chat/reset', { method: 'POST' }); } catch (_) {}
+        showWelcome();
+        input.focus();
+    });
+
+    form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const text = input.value.trim();
+        if (!text) return;
+
+        addMsg(text, 'user');
+        input.value = '';
+        sendBtn.disabled = true;
+
+        const waiting = addMsg('Đang suy nghĩ và tra cứu dữ liệu thư viện...', 'bot thinking');
+
+        try {
+            const res = await fetch('/api/chat/ask', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: text })
+            });
+
+            let data;
+            try { data = await res.json(); }
+            catch (_) { data = { error: 'Máy chủ trả về dữ liệu không hợp lệ (mã ' + res.status + ').' }; }
+
+            waiting.classList.remove('thinking');
+            waiting.textContent = data.reply || data.error || 'Chưa tìm thấy dữ liệu phù hợp.';
+            renderSources(data.sources);
+        } catch (_) {
+            waiting.classList.remove('thinking');
+            waiting.textContent = 'Không kết nối được máy chủ. Vui lòng thử lại sau.';
+        } finally {
+            sendBtn.disabled = false;
+            input.focus();
+        }
+    });
+})();
+</script>
