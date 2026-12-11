@@ -77,9 +77,15 @@
 </div>
 
 <!-- Kết quả tra cứu -->
-<div class="d-flex justify-content-between align-items-center mb-3">
+@{
+    int totalMatched = ViewBag.TotalMatchedBooks is int tm ? tm : Model.Count;
+    int curPage = ViewBag.CurrentPage is int cp ? cp : 1;
+    int totPages = ViewBag.TotalPages is int tp ? tp : 1;
+}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <h5 class="fw-bold text-dark mb-0">
-        Kết quả tra cứu: <span class="text-primary">@Model.Count</span> đầu sách
+        Kết quả tra cứu: <span class="text-primary">@totalMatched</span> đầu sách
+        <small class="text-muted fw-normal fs-6 ms-1">(Trang @curPage/@totPages)</small>
     </h5>
     <a href="/Home" class="text-decoration-none small fw-semibold">
         <i class="bi bi-arrow-left me-1"></i> Về trang chủ
@@ -148,3 +154,38 @@
         }
     }
 </div>
+
+@if (totPages > 1)
+{
+    <nav aria-label="Phân trang tra cứu sách" class="mb-5 d-flex justify-content-center">
+        <ul class="pagination pagination-sm flex-wrap gap-1 mb-0">
+            <li class="page-item @(curPage <= 1 ? "disabled" : "")">
+                <a class="page-link px-3 py-2 fw-semibold"
+                   href="@Url.Action("Lookup", "Home", new { searchString = ViewBag.SearchString, categoryId = selectedCat, authorId = selectedAuthor, onlyAvailable = onlyAvailable ? (bool?)true : null, page = curPage - 1 })">
+                    <i class="bi bi-chevron-left"></i> Trước
+                </a>
+            </li>
+            @for (int p = 1; p <= totPages; p++)
+            {
+                if (totPages > 7 && Math.Abs(p - curPage) > 2 && p != 1 && p != totPages)
+                {
+                    if (p == 2 || p == totPages - 1)
+                    {
+                        <li class="page-item disabled"><span class="page-link px-2 py-2">...</span></li>
+                    }
+                    continue;
+                }
+                <li class="page-item @(p == curPage ? "active" : "")">
+                    <a class="page-link px-3 py-2 fw-semibold"
+                       href="@Url.Action("Lookup", "Home", new { searchString = ViewBag.SearchString, categoryId = selectedCat, authorId = selectedAuthor, onlyAvailable = onlyAvailable ? (bool?)true : null, page = p })">@p</a>
+                </li>
+            }
+            <li class="page-item @(curPage >= totPages ? "disabled" : "")">
+                <a class="page-link px-3 py-2 fw-semibold"
+                   href="@Url.Action("Lookup", "Home", new { searchString = ViewBag.SearchString, categoryId = selectedCat, authorId = selectedAuthor, onlyAvailable = onlyAvailable ? (bool?)true : null, page = curPage + 1 })">
+                    Sau <i class="bi bi-chevron-right"></i>
+                </a>
+            </li>
+        </ul>
+    </nav>
+}

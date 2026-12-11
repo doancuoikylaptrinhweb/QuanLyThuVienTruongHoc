@@ -29,40 +29,62 @@ namespace LibraryManagement.Controllers
         [Route("/")]
         [Route("/Home")]
         [Route("/Home/Index")]
-        public IActionResult Index(string? searchString, int? categoryId)
+        public IActionResult Index(string? searchString, int? categoryId, int page = 1)
         {
             var filteredBooks = FilterBooks(searchString, categoryId, null, null);
             PopulateCatalogViewBags();
 
-            // Trang chủ hiển thị tối đa 8 sách nổi bật/mới nhất nếu không đang lọc
-            var featuredBooks = (string.IsNullOrWhiteSpace(searchString) && (!categoryId.HasValue || categoryId.Value <= 0))
-                ? filteredBooks.Take(8).ToList()
-                : filteredBooks;
+            const int pageSize = 8;
+            int totalFiltered = filteredBooks.Count;
+            int totalPages = Math.Max(1, (int)Math.Ceiling(totalFiltered / (double)pageSize));
+            int currentPage = Math.Clamp(page, 1, totalPages);
+
+            var pagedBooks = filteredBooks
+                .Skip((currentPage - 1) * pageSize)
+                .Take(pageSize)
+                .ToList();
 
             ViewBag.SearchString = searchString;
             ViewBag.SelectedCategory = categoryId;
-            ViewBag.TotalFilteredBooks = filteredBooks.Count;
+            ViewBag.TotalFilteredBooks = totalFiltered;
+            ViewBag.CurrentPage = currentPage;
+            ViewBag.TotalPages = totalPages;
+            ViewBag.PageSize = pageSize;
 
-            return View(featuredBooks);
+            return View(pagedBooks);
         }
 
         [Route("/Lookup")]
         [HttpGet]
-        public IActionResult Lookup(string? searchString, int? categoryId, int? authorId, bool? onlyAvailable)
+        public IActionResult Lookup(string? searchString, int? categoryId, int? authorId, bool? onlyAvailable, int page = 1)
         {
             var matchedBooks = FilterBooks(searchString, categoryId, authorId, onlyAvailable);
             PopulateCatalogViewBags();
+
+            const int pageSize = 12;
+            int totalMatched = matchedBooks.Count;
+            int totalPages = Math.Max(1, (int)Math.Ceiling(totalMatched / (double)pageSize));
+            int currentPage = Math.Clamp(page, 1, totalPages);
+
+            var pagedBooks = matchedBooks
+                .Skip((currentPage - 1) * pageSize)
+                .Take(pageSize)
+                .ToList();
 
             ViewBag.SearchString = searchString;
             ViewBag.SelectedCategory = categoryId;
             ViewBag.SelectedAuthor = authorId;
             ViewBag.OnlyAvailable = onlyAvailable == true;
+            ViewBag.TotalMatchedBooks = totalMatched;
+            ViewBag.CurrentPage = currentPage;
+            ViewBag.TotalPages = totalPages;
+            ViewBag.PageSize = pageSize;
             ViewBag.AuthorsList = _context.Authors
                 .Where(a => a.IsActive == true)
                 .OrderBy(a => a.AuthorName)
                 .ToList();
 
-            return View(matchedBooks);
+            return View(pagedBooks);
         }
 
         [Route("/Rules")]

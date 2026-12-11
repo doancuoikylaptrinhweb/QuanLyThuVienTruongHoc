@@ -12,30 +12,56 @@
         color: #fff;
         font-size: 24px;
         cursor: pointer;
-        box-shadow: 0 8px 24px rgba(79, 70, 229, 0.35);
+        box-shadow: 0 8px 24px rgba(79, 70, 229, 0.38);
         display: flex;
         align-items: center;
         justify-content: center;
-        transition: transform 0.2s ease;
+        transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease;
     }
-    #lib-chat-toggle:hover { transform: scale(1.06); }
+    #lib-chat-toggle:hover {
+        transform: scale(1.07);
+        box-shadow: 0 12px 28px rgba(79, 70, 229, 0.48);
+    }
 
     #lib-chat-box {
         position: fixed;
         bottom: 94px;
         right: 24px;
         z-index: 9999;
-        width: 390px;
+        width: 400px;
         max-width: calc(100vw - 32px);
-        height: 540px;
-        max-height: calc(100vh - 120px);
+        height: 560px;
+        max-height: calc(100vh - 116px);
         display: none;
         flex-direction: column;
         background: #fff;
         border: 1px solid #e2e8f0;
-        border-radius: 16px;
-        box-shadow: 0 16px 40px rgba(15, 23, 42, 0.22);
+        border-radius: 18px;
+        box-shadow: 0 18px 42px rgba(15, 23, 42, 0.22);
         overflow: hidden;
+        animation: libChatSlideIn 0.2s ease-out;
+    }
+    @@keyframes libChatSlideIn {
+        from { opacity: 0; transform: translateY(10px) scale(0.98); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @@media (max-width: 575.98px) {
+        #lib-chat-toggle {
+            bottom: 16px;
+            right: 16px;
+            width: 52px;
+            height: 52px;
+            font-size: 22px;
+        }
+        #lib-chat-box {
+            bottom: 0;
+            right: 0;
+            width: 100vw;
+            max-width: 100vw;
+            height: 85vh;
+            max-height: 85vh;
+            border-radius: 18px 18px 0 0;
+        }
     }
 
     #lib-chat-header {
@@ -45,32 +71,36 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
+        flex-shrink: 0;
     }
 
     #lib-chat-messages {
         flex: 1;
         overflow-y: auto;
-        padding: 12px;
+        padding: 14px;
         background: #f8fafc;
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: 10px;
+        scroll-behavior: smooth;
     }
 
     .lib-msg {
-        padding: 9px 12px;
-        border-radius: 12px;
+        padding: 10px 13px;
+        border-radius: 14px;
         max-width: 88%;
-        white-space: pre-wrap;
         word-wrap: break-word;
+        overflow-wrap: anywhere;
         font-size: 13.5px;
-        line-height: 1.45;
+        line-height: 1.5;
     }
     .lib-msg.user {
-        background: #4f46e5;
+        background: linear-gradient(135deg, #4f46e5, #6366f1);
         color: #fff;
         align-self: flex-end;
         border-bottom-right-radius: 4px;
+        white-space: pre-wrap;
+        box-shadow: 0 2px 8px rgba(79, 70, 229, 0.22);
     }
     .lib-msg.bot {
         background: #fff;
@@ -78,29 +108,64 @@
         border: 1px solid #e2e8f0;
         align-self: flex-start;
         border-bottom-left-radius: 4px;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+    .lib-msg.bot p { margin: 0 0 6px 0; }
+    .lib-msg.bot p:last-child { margin-bottom: 0; }
+    .lib-msg.bot ul, .lib-msg.bot ol {
+        margin: 4px 0 6px 0;
+        padding-left: 18px;
+    }
+    .lib-msg.bot li { margin-bottom: 3px; }
+    .lib-msg.bot code {
+        background: #f1f5f9;
+        color: #4338ca;
+        padding: 1px 5px;
+        border-radius: 5px;
+        font-size: 12.5px;
     }
     .lib-msg.thinking {
         color: #64748b;
         font-style: italic;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .lib-typing-dots {
+        display: inline-flex;
+        gap: 3px;
+    }
+    .lib-typing-dots span {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #7c3aed;
+        animation: libBounce 1.2s infinite ease-in-out;
+    }
+    .lib-typing-dots span:nth-child(2) { animation-delay: 0.15s; }
+    .lib-typing-dots span:nth-child(3) { animation-delay: 0.3s; }
+    @@keyframes libBounce {
+        0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+        40% { transform: scale(1); opacity: 1; }
     }
 
     .lib-sources {
         align-self: flex-start;
-        background: #eff6ff;
-        border: 1px solid #bfdbfe;
+        background: #eef2ff;
+        border: 1px solid #c7d2fe;
         border-radius: 10px;
-        padding: 6px 10px;
+        padding: 7px 11px;
         font-size: 12px;
         max-width: 88%;
     }
     .lib-sources-title {
         font-weight: 700;
-        color: #1e40af;
-        margin-bottom: 2px;
+        color: #3730a3;
+        margin-bottom: 3px;
     }
     .lib-sources a {
         display: block;
-        color: #2563eb;
+        color: #4f46e5;
         text-decoration: underline;
         margin-top: 2px;
     }
@@ -109,49 +174,60 @@
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
-        margin-top: 4px;
+        margin-top: 2px;
     }
     .lib-quick-btn {
         border: 1px solid #c7d2fe;
         background: #fff;
         color: #4338ca;
         border-radius: 999px;
-        padding: 4px 10px;
+        padding: 5px 11px;
         font-size: 12px;
         cursor: pointer;
         text-align: left;
+        transition: all 0.15s ease;
     }
-    .lib-quick-btn:hover { background: #eef2ff; }
+    .lib-quick-btn:hover {
+        background: #eef2ff;
+        border-color: #818cf8;
+    }
 
     #lib-chat-form {
         display: flex;
         gap: 8px;
-        padding: 10px;
+        padding: 10px 12px;
         background: #fff;
         border-top: 1px solid #e2e8f0;
+        flex-shrink: 0;
     }
     #lib-chat-input {
         flex: 1;
         border: 1px solid #cbd5e1;
         border-radius: 999px;
-        padding: 7px 14px;
+        padding: 8px 14px;
         font-size: 13.5px;
         outline: none;
+        transition: border-color 0.2s, box-shadow 0.2s;
     }
-    #lib-chat-input:focus { border-color: #4f46e5; }
+    #lib-chat-input:focus {
+        border-color: #6366f1;
+        box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+    }
     #lib-chat-send {
         border: 0;
-        background: #4f46e5;
+        background: linear-gradient(135deg, #4f46e5, #7c3aed);
         color: #fff;
         border-radius: 50%;
-        width: 36px;
-        height: 36px;
+        width: 38px;
+        height: 38px;
         display: flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
         flex-shrink: 0;
+        transition: opacity 0.2s, transform 0.15s;
     }
+    #lib-chat-send:hover:not(:disabled) { transform: scale(1.05); }
     #lib-chat-send:disabled { opacity: 0.6; cursor: not-allowed; }
 </style>
 
@@ -162,16 +238,16 @@
 <div id="lib-chat-box" role="dialog" aria-label="Trợ lý AI Thư viện">
     <div id="lib-chat-header">
         <div class="d-flex align-items-center gap-2">
-            <div class="rounded-circle bg-white text-primary d-flex align-items-center justify-content-center" style="width: 32px; height: 32px;">
-                <i class="bi bi-robot fs-5"></i>
+            <div class="rounded-circle bg-white text-primary d-flex align-items-center justify-content-center" style="width: 34px; height: 34px;">
+                <i class="bi bi-robot fs-5" style="color: #4f46e5;"></i>
             </div>
             <div>
                 <div class="fw-bold" style="font-size: 14px;">Trợ Lý AI Thư Viện</div>
-                <div style="font-size: 11px; opacity: 0.85;">Hybrid RAG + Function Calling</div>
+                <div style="font-size: 11px; opacity: 0.88;">Hybrid RAG + Function Calling</div>
             </div>
         </div>
         <div class="d-flex align-items-center gap-1">
-            <button id="lib-chat-reset" type="button" class="btn btn-sm text-white border border-white border-opacity-25 rounded-pill px-2 py-0" style="font-size: 11.5px;" title="Làm mới hội thoại">
+            <button id="lib-chat-reset" type="button" class="btn btn-sm text-white border border-white border-opacity-25 rounded-pill px-2 py-1" style="font-size: 11.5px;" title="Làm mới hội thoại">
                 <i class="bi bi-arrow-clockwise"></i> Làm mới
             </button>
             <button id="lib-chat-close" type="button" class="btn btn-sm text-white p-1 border-0" aria-label="Đóng chat">
@@ -210,12 +286,116 @@
         'Quy định trả sách quá hạn như thế nào?'
     ];
 
-    function addMsg(text, cls) {
+    function appendInlineMarkdown(parent, text) {
+        const regex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
+        let lastIndex = 0;
+        let match;
+        while ((match = regex.exec(text)) !== null) {
+            if (match.index > lastIndex) {
+                parent.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+            }
+            const token = match[0];
+            if (token.startsWith('**') && token.endsWith('**')) {
+                const el = document.createElement('strong');
+                el.textContent = token.slice(2, -2);
+                parent.appendChild(el);
+            } else if (token.startsWith('`') && token.endsWith('`')) {
+                const el = document.createElement('code');
+                el.textContent = token.slice(1, -1);
+                parent.appendChild(el);
+            } else if (token.startsWith('*') && token.endsWith('*')) {
+                const el = document.createElement('em');
+                el.textContent = token.slice(1, -1);
+                parent.appendChild(el);
+            }
+            lastIndex = regex.lastIndex;
+        }
+        if (lastIndex < text.length) {
+            parent.appendChild(document.createTextNode(text.slice(lastIndex)));
+        }
+    }
+
+    function renderSafeMarkdown(container, rawText) {
+        container.innerHTML = '';
+        const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n');
+        let listEl = null;
+        let listTag = null;
+
+        function flushList() {
+            if (listEl) {
+                container.appendChild(listEl);
+                listEl = null;
+                listTag = null;
+            }
+        }
+
+        lines.forEach(function (line) {
+            const trimmed = line.trim();
+            if (!trimmed) {
+                flushList();
+                return;
+            }
+
+            const ulMatch = /^[-*•]\s+(.+)$/.exec(trimmed);
+            const olMatch = /^\d+\.\s+(.+)$/.exec(trimmed);
+
+            if (ulMatch) {
+                if (listTag !== 'ul') {
+                    flushList();
+                    listTag = 'ul';
+                    listEl = document.createElement('ul');
+                }
+                const li = document.createElement('li');
+                appendInlineMarkdown(li, ulMatch[1]);
+                listEl.appendChild(li);
+            } else if (olMatch) {
+                if (listTag !== 'ol') {
+                    flushList();
+                    listTag = 'ol';
+                    listEl = document.createElement('ol');
+                }
+                const li = document.createElement('li');
+                appendInlineMarkdown(li, olMatch[1]);
+                listEl.appendChild(li);
+            } else {
+                flushList();
+                const p = document.createElement('p');
+                appendInlineMarkdown(p, trimmed);
+                container.appendChild(p);
+            }
+        });
+        flushList();
+    }
+
+    function scrollBottom() {
+        list.scrollTop = list.scrollHeight;
+    }
+
+    function addMsg(text, cls, asMarkdown) {
         const div = document.createElement('div');
         div.className = 'lib-msg ' + cls;
-        div.textContent = text;
+        if (asMarkdown) {
+            renderSafeMarkdown(div, text);
+        } else {
+            div.textContent = text;
+        }
         list.appendChild(div);
-        list.scrollTop = list.scrollHeight;
+        scrollBottom();
+        return div;
+    }
+
+    function addThinkingMsg() {
+        const div = document.createElement('div');
+        div.className = 'lib-msg bot thinking';
+        const dots = document.createElement('span');
+        dots.className = 'lib-typing-dots';
+        dots.innerHTML = '<span></span><span></span><span></span>';
+        const label = document.createElement('span');
+        label.textContent = 'Đang tra cứu dữ liệu thư viện...';
+        div.appendChild(dots);
+        div.appendChild(label);
+        list.appendChild(div);
+        scrollBottom();
         return div;
     }
 
@@ -243,12 +423,12 @@
         });
 
         list.appendChild(wrap);
-        list.scrollTop = list.scrollHeight;
+        scrollBottom();
     }
 
     function showWelcome() {
         list.innerHTML = '';
-        addMsg('Xin chào! Mình là Trợ lý AI Thư viện. Mình có thể tra cứu sách, kiểm tra tồn kho thực tế, giải đáp nội quy và kiểm tra phiếu mượn của bạn.', 'bot');
+        addMsg('Xin chào! Mình là **Trợ lý AI Thư viện**. Mình có thể tra cứu sách, kiểm tra tồn kho thực tế, giải đáp nội quy và kiểm tra phiếu mượn của bạn.', 'bot', true);
 
         const qWrap = document.createElement('div');
         qWrap.className = 'lib-quick-wrap';
@@ -264,6 +444,7 @@
             qWrap.appendChild(btn);
         });
         list.appendChild(qWrap);
+        scrollBottom();
     }
 
     function toggleChat(open) {
@@ -272,6 +453,7 @@
         if (isOpen) {
             if (!list.hasChildNodes()) showWelcome();
             input.focus();
+            scrollBottom();
         }
     }
 
@@ -289,11 +471,11 @@
         const text = input.value.trim();
         if (!text) return;
 
-        addMsg(text, 'user');
+        addMsg(text, 'user', false);
         input.value = '';
         sendBtn.disabled = true;
 
-        const waiting = addMsg('Đang suy nghĩ và tra cứu dữ liệu thư viện...', 'bot thinking');
+        const waiting = addThinkingMsg();
 
         try {
             const res = await fetch('/api/chat/ask', {
@@ -307,7 +489,7 @@
             catch (_) { data = { error: 'Máy chủ trả về dữ liệu không hợp lệ (mã ' + res.status + ').' }; }
 
             waiting.classList.remove('thinking');
-            waiting.textContent = data.reply || data.error || 'Chưa tìm thấy dữ liệu phù hợp.';
+            renderSafeMarkdown(waiting, data.reply || data.error || 'Chưa tìm thấy dữ liệu phù hợp.');
             renderSources(data.sources);
         } catch (_) {
             waiting.classList.remove('thinking');
@@ -315,6 +497,7 @@
         } finally {
             sendBtn.disabled = false;
             input.focus();
+            scrollBottom();
         }
     });
 })();

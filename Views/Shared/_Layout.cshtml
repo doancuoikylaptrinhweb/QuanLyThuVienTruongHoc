@@ -46,7 +46,7 @@
     <nav class="navbar navbar-expand-lg client-navbar sticky-top">
         <div class="container">
             <!-- Brand Logo Cổng Độc Giả -->
-            <a class="navbar-brand d-flex align-items-center gap-2 text-decoration-none me-3" href="/">
+            <a class="navbar-brand d-flex align-items-center gap-2 text-decoration-none me-2 me-xl-3 flex-shrink-0" href="/">
                 <div class="brand-badge-icon">
                     <i class="bi bi-book-half"></i>
                 </div>
@@ -100,20 +100,20 @@
                 </ul>
 
                 <!-- Navbar Quick Search -->
-                <form method="get" action="/Lookup" class="d-flex position-relative me-3 my-2 my-lg-0">
+                <form method="get" action="/Lookup" class="d-flex position-relative me-2 me-xl-3 my-2 my-lg-0 flex-shrink-0">
                     <i class="bi bi-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
                     <input type="text" name="searchString" class="nav-search-input" placeholder="Tìm tên sách, mã sách..." value="@ViewBag.SearchString">
                 </form>
 
                 <!-- Khu vực điều khiển người dùng (Tách riêng khách vãng lai & Admin) -->
-                <div class="d-flex align-items-center gap-2 flex-wrap">
+                <div class="d-flex align-items-center gap-2 flex-wrap flex-lg-nowrap flex-shrink-0">
                     @if (!Functions.IsLogin())
                     {
-                        <div class="d-flex align-items-center gap-2">
-                            <a href="/Auth/Login" class="btn btn-outline-primary rounded-pill px-3 py-2 fw-semibold d-flex align-items-center gap-1 shadow-sm text-decoration-none">
+                        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                            <a href="/Auth/Login" class="btn btn-outline-primary rounded-pill px-3 py-2 fw-semibold d-flex align-items-center gap-1 shadow-sm text-decoration-none text-nowrap">
                                 <i class="bi bi-box-arrow-in-right"></i> Đăng Nhập
                             </a>
-                            <a href="/Auth/Register" class="btn btn-primary rounded-pill px-3 py-2 fw-semibold d-flex align-items-center gap-1 shadow-sm text-decoration-none">
+                            <a href="/Auth/Register" class="btn btn-primary rounded-pill px-3 py-2 fw-semibold d-flex align-items-center gap-1 shadow-sm text-decoration-none text-nowrap">
                                 <i class="bi bi-person-plus"></i> Đăng Ký
                             </a>
                         </div>
@@ -121,7 +121,7 @@
                     else if (Functions._Role == "Reader")
                     {
                         <!-- TRẠNG THÁI ĐỘC GIẢ / BẠN ĐỌC ĐÃ ĐĂNG NHẬP -->
-                        <a href="/Profile" class="btn-ticket-pill text-decoration-none">
+                        <a href="/Profile" class="btn-ticket-pill text-decoration-none text-nowrap">
                             <i class="bi bi-person-lines-fill text-primary"></i> Hồ sơ &amp; Phiếu mượn
                         </a>
 
@@ -298,9 +298,9 @@
 
             <hr class="my-4 text-muted opacity-25">
 
-            <div class="d-flex flex-wrap justify-content-between align-items-center small text-muted">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 small text-muted">
                 <div>&copy; 2026 <strong>Thư Viện Số - Trường Học Thông Minh</strong>. Cổng thông tin phục vụ bạn đọc &amp; sinh viên.</div>
-                <div>Giao diện trực quan hiện đại Visual Blue Theme.</div>
+                <div>Cổng thư viện điện tử &amp; Trợ lý AI thông minh.</div>
             </div>
         </div>
     </footer>
