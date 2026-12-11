@@ -1,0 +1,76 @@
+@{
+    ViewData["Title"] = "Chatbot RAG - Chỉ mục tri thức";
+    Layout = "~/Areas/Admin/Views/Shared/_LayoutAdmin.cshtml";
+    var models = ViewBag.Models as List<string> ?? new List<string>();
+}
+
+<main id="main" class="main">
+    <div class="pagetitle mb-3">
+        <h2 class="fw-bold mb-1">Chatbot RAG: Chỉ Mục Tri Thức Thư Viện</h2>
+        <p class="text-muted small mb-0">Lập chỉ mục tăng dần (Ollama bge-m3) cho mô tả sách, tác giả, nội quy và hướng dẫn sử dụng.</p>
+    </div>
+
+    <section class="section">
+        @if (TempData["Message"] != null)
+        {
+            <div class="alert alert-info rounded-4 border-0 shadow-sm">@TempData["Message"]</div>
+        }
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 p-3 bg-white">
+                    <div class="text-muted small">Sách đang lưu hành</div>
+                    <h3 class="fw-bold text-primary mb-0">@ViewBag.ActiveBooks</h3>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 p-3 bg-white">
+                    <div class="text-muted small">Tài liệu đã lập chỉ mục</div>
+                    <h3 class="fw-bold text-success mb-0">@ViewBag.IndexedDocs</h3>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 p-3 bg-white">
+                    <div class="text-muted small">Tổng số đoạn (Chunks)</div>
+                    <h3 class="fw-bold text-dark mb-0">@ViewBag.Chunks</h3>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 p-3 bg-white">
+                    <div class="text-muted small">Mô hình Embedding</div>
+                    <h6 class="fw-bold text-dark mb-0 mt-1">@(models.Count == 0 ? "(chưa có)" : string.Join(", ", models))</h6>
+                </div>
+            </div>
+        </div>
+
+        <div class="card border-0 shadow-sm rounded-4 bg-white">
+            <div class="card-body p-4">
+                <div class="d-flex flex-wrap gap-2">
+                    <form asp-area="Admin" asp-controller="Rag" asp-action="Reindex" method="post" class="d-inline">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="force" value="false" />
+                        <button type="submit" class="btn btn-primary rounded-pill px-4 fw-semibold">
+                            <i class="bi bi-arrow-repeat me-1"></i> Lập chỉ mục (tăng dần)
+                        </button>
+                    </form>
+
+                    <form asp-area="Admin" asp-controller="Rag" asp-action="Reindex" method="post" class="d-inline"
+                          onsubmit="return confirm('Lập lại toàn bộ sẽ tính lại vector cho mọi tài liệu. Tiếp tục?');">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="force" value="true" />
+                        <button type="submit" class="btn btn-outline-danger rounded-pill px-4 fw-semibold">
+                            <i class="bi bi-arrow-clockwise me-1"></i> Lập lại toàn bộ
+                        </button>
+                    </form>
+
+                    <a asp-area="Admin" asp-controller="Rag" asp-action="Test" class="btn btn-outline-secondary rounded-pill px-4 fw-semibold">
+                        <i class="bi bi-search me-1"></i> Thử truy xuất
+                    </a>
+                </div>
+                <p class="text-muted small mt-3 mb-0">
+                    Đảm bảo dịch vụ <strong>Ollama</strong> đang chạy tại <code>http://localhost:11434</code> với mô hình <code>bge-m3</code> trước khi lập chỉ mục.
+                </p>
+            </div>
+        </div>
+    </section>
+</main>

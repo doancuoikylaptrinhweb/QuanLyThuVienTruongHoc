@@ -1,0 +1,83 @@
+@using LibraryManagement.Services
+@model RetrievalResult
+
+@{
+    ViewData["Title"] = "Thử truy xuất RAG";
+    Layout = "~/Areas/Admin/Views/Shared/_LayoutAdmin.cshtml";
+}
+
+<main id="main" class="main">
+    <div class="pagetitle mb-3 d-flex justify-content-between align-items-center">
+        <h2 class="fw-bold mb-0">Thử Truy Xuất Vector (RAG)</h2>
+        <a asp-area="Admin" asp-controller="Rag" asp-action="Index" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+            <i class="bi bi-arrow-left me-1"></i> Quay lại chỉ mục
+        </a>
+    </div>
+
+    <section class="section">
+        <div class="card border-0 shadow-sm rounded-4 bg-white">
+            <div class="card-body p-4">
+                <form asp-area="Admin" asp-controller="Rag" asp-action="Test" method="post" class="row g-2">
+                    @Html.AntiForgeryToken()
+                    <div class="col-md-9">
+                        <input name="question" value="@ViewBag.Question" class="form-control rounded-pill px-3"
+                               placeholder="Nhập câu hỏi để kiểm tra các đoạn văn bản và điểm cosine similarity..." />
+                    </div>
+                    <div class="col-md-3">
+                        <button type="submit" class="btn btn-primary w-100 rounded-pill fw-semibold">
+                            <i class="bi bi-search me-1"></i> Truy xuất
+                        </button>
+                    </div>
+                </form>
+
+                @if (ViewBag.Error != null)
+                {
+                    <div class="alert alert-danger mt-3 rounded-4">@ViewBag.Error</div>
+                }
+
+                @if (Model.Hits.Any())
+                {
+                    <p class="text-muted small mt-3">
+                        Các đoạn xếp theo điểm cosine giảm dần. Cột <strong>Đạt ngưỡng</strong> cho biết đoạn có vượt <code>Rag:MinScore</code> hay không.
+                    </p>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0" style="font-size: 13.5px;">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Điểm</th>
+                                    <th>Đạt ngưỡng</th>
+                                    <th>Nguồn</th>
+                                    <th>Đoạn</th>
+                                    <th>Nội dung</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var h in Model.Hits)
+                                {
+                                    <tr>
+                                        <td class="fw-bold">@h.Score.ToString("0.000")</td>
+                                        <td>
+                                            <span class="badge rounded-pill @(h.PassedThreshold ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary")">
+                                                @(h.PassedThreshold ? "Có" : "Không")
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-light text-primary border me-1">@h.Chunk.SourceType</span>
+                                            <span class="fw-semibold">@h.Chunk.SourceTitle</span>
+                                        </td>
+                                        <td>#@h.Chunk.ChunkIndex</td>
+                                        <td>@(h.Chunk.Content.Length > 300 ? h.Chunk.Content.Substring(0, 300) + "..." : h.Chunk.Content)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                else if (ViewBag.Question != null && ViewBag.Error == null)
+                {
+                    <p class="mt-3 text-muted">Không có đoạn nào. Hãy kiểm tra đã bấm "Lập chỉ mục" ở trang /Admin/Rag chưa.</p>
+                }
+            </div>
+        </div>
+    </section>
+</main>

@@ -3,6 +3,7 @@ using LibraryManagement.Utilities;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.SemanticKernel;
 using System.IO;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,7 +15,26 @@ builder.Services.AddHttpContextAccessor();
 
 // Chatbot quản trị: bộ nhớ đệm giữ lệnh chờ xác nhận + dịch vụ xử lý lệnh
 builder.Services.AddMemoryCache();
+builder.Services.AddDistributedMemoryCache();
+builder.Services.AddSession(options =>
+{
+    options.IdleTimeout = TimeSpan.FromMinutes(30);
+    options.Cookie.HttpOnly = true;
+    options.Cookie.IsEssential = true;
+});
 builder.Services.AddScoped<LibraryManagement.Services.ChatCommandService>();
+
+// ===== TH13 & TH14: Hybrid RAG + Semantic Kernel Function Calling =====
+builder.Services.Configure<LibraryManagement.Services.RagOptions>(builder.Configuration.GetSection("Rag"));
+builder.Services.AddHttpClient<LibraryManagement.Services.EmbeddingClient>();
+builder.Services.AddScoped<LibraryManagement.Services.DocumentIndexer>();
+builder.Services.AddScoped<LibraryManagement.Services.DocumentRetriever>();
+
+builder.Services.AddScoped<LibraryManagement.Plugins.BookPlugin>();
+builder.Services.AddScoped<LibraryManagement.Plugins.BorrowPlugin>();
+builder.Services.AddScoped<LibraryManagement.Plugins.LibraryInfoPlugin>();
+builder.Services.AddScoped<LibraryManagement.Plugins.RagPlugin>();
+builder.Services.AddScoped<LibraryManagement.Services.AgentChatService>();
 
 // Cấu hình Cookie Authentication & Phân quyền
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -124,7 +144,6 @@ try
                 CREATE INDEX [IX_tblReaderNotification_User_Read] ON [dbo].[tblReaderNotification] ([UserID], [IsRead], [CreatedDate] DESC);
             END
 
-<<<<<<< HEAD
             IF OBJECT_ID('tblStaffNotification', 'U') IS NULL
             BEGIN
                 CREATE TABLE [dbo].[tblStaffNotification] (
@@ -146,7 +165,8 @@ try
                 );
                 CREATE UNIQUE INDEX [UX_tblStaffNotification_User_Event] ON [dbo].[tblStaffNotification] ([UserID], [EventKey]);
                 CREATE INDEX [IX_tblStaffNotification_User_Read] ON [dbo].[tblStaffNotification] ([UserID], [IsDeleted], [IsRead], [CreatedAt] DESC);
-=======
+            END
+
             IF OBJECT_ID('tblChatAudit', 'U') IS NULL
             BEGIN
                 CREATE TABLE [dbo].[tblChatAudit] (
@@ -161,7 +181,23 @@ try
                     [Success] BIT NOT NULL DEFAULT 0,
                     [CreatedDate] DATETIME NOT NULL DEFAULT GETDATE()
                 );
->>>>>>> 22a421738e2c1227c3cdf84f9820774d9aea62e8
+            END
+
+            IF OBJECT_ID('tblKnowledgeChunk', 'U') IS NULL
+            BEGIN
+                CREATE TABLE [dbo].[tblKnowledgeChunk] (
+                    [ChunkID] BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                    [SourceType] NVARCHAR(30) NOT NULL,
+                    [SourceID] BIGINT NOT NULL,
+                    [SourceTitle] NVARCHAR(300) NOT NULL,
+                    [SourceUrl] NVARCHAR(300) NOT NULL,
+                    [ChunkIndex] INT NOT NULL,
+                    [Content] NVARCHAR(MAX) NOT NULL,
+                    [ContentHash] VARCHAR(64) NOT NULL,
+                    [EmbeddingModel] NVARCHAR(100) NOT NULL,
+                    [Embedding] VARBINARY(MAX) NOT NULL
+                );
+                CREATE INDEX [IX_tblKnowledgeChunk_Source] ON [dbo].[tblKnowledgeChunk] ([SourceType], [SourceID]);
             END
         ");
     }
@@ -204,6 +240,7 @@ app.UseStaticFiles(new StaticFileOptions()
 });
 
 app.UseRouting();
+app.UseSession();
 
 // Cookie Authentication phải đứng TRƯỚC UseAuthorization
 app.UseAuthentication();
