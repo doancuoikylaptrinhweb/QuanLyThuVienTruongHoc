@@ -18,7 +18,8 @@ namespace LibraryManagement.Models
         public DbSet<tblAdminMenu> AdminMenus { get; set; }
         public DbSet<tblOverdueWarning> OverdueWarnings { get; set; }
         public DbSet<tblReaderNotification> ReaderNotifications { get; set; }
-        public DbSet<tblChatAudit> ChatAudits { get; set; }
 
+        public DbSet<tblStaffNotification> StaffNotifications { get; set; }
+        public DbSet<tblChatAudit> ChatAudits { get; set; }
     }
 }

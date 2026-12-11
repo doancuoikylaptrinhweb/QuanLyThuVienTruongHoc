@@ -6,6 +6,9 @@
 # dotenv files
 .env
 
+# SQL Server backup files created from the admin screen
+/backups/
+
 # User-specific files
 *.rsuser
 *.suo

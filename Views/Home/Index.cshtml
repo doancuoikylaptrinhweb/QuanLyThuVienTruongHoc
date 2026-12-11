@@ -7,6 +7,16 @@
     var authors = ViewBag.Authors as Dictionary<int, string>;
     var categories = ViewBag.Categories as List<tblCategory>;
     var catBookCounts = ViewBag.CategoryBookCounts as Dictionary<int, int> ?? new Dictionary<int, int>();
+var homeCategories = categories == null
+    ? new List<tblCategory>()
+    : categories
+        .OrderByDescending(cat =>
+            catBookCounts.TryGetValue(cat.CategoryID, out var count)
+                ? count
+                : 0)
+        .ThenBy(cat => cat.CategoryID)
+        .Take(6)
+        .ToList();
 }
 
 <!-- 1. HERO BANNER SECTION (Thiết kế Gradient Visual Blue chuẩn Screenshot 2) -->
@@ -117,8 +127,8 @@
     </div>
 
     <!-- Category Cards Grid động từ CSDL -->
-    <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-3">
-        @if (categories != null && categories.Any())
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 g-4">
+        @if (homeCategories.Any())
         {
             string[] iconBgs = { 
                 "background:#fdf2f8;color:#db2777;", 
@@ -142,7 +152,7 @@
             };
             int idx = 0;
 
-            foreach (var cat in categories)
+            foreach (var cat in homeCategories)
             {
                 string style = iconBgs[idx % iconBgs.Length];
                 string iconClass = icons[idx % icons.Length];
@@ -150,7 +160,9 @@
                 idx++;
 
                 <div class="col">
-                    <a href="/Lookup?categoryId=@cat.CategoryID" class="category-card-modern d-flex align-items-start gap-3 p-3 h-100 rounded-4 border bg-white shadow-sm text-decoration-none">
+                    <a href="/Lookup?categoryId=@cat.CategoryID"
+   class="category-card-modern d-flex align-items-start gap-3 p-3 h-100 rounded-4 border bg-white shadow-sm text-decoration-none"
+   style="min-height: 165px; transition: all 0.25s ease;">
                         <div class="cat-icon-badge rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" 
                              style="width: 44px; height: 44px; font-size: 20px; @style">
                             <i class="bi @iconClass"></i>
@@ -160,7 +172,7 @@
                                 <h6 class="fw-bold text-dark mb-0 text-truncate" title="@cat.CategoryName" style="font-size: 14.5px;">@cat.CategoryName</h6>
                                 <span class="badge rounded-pill bg-light text-secondary border ms-1" style="font-size: 11px;">@count sách</span>
                             </div>
-                            <small class="text-muted d-block" style="font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
+                            <small class="text-muted category-description">
                                 @(string.IsNullOrWhiteSpace(cat.Description) ? "Khám phá tài liệu chuyên khảo" : cat.Description)
                             </small>
                         </div>

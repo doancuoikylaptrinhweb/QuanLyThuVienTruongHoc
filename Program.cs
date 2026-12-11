@@ -124,6 +124,29 @@ try
                 CREATE INDEX [IX_tblReaderNotification_User_Read] ON [dbo].[tblReaderNotification] ([UserID], [IsRead], [CreatedDate] DESC);
             END
 
+<<<<<<< HEAD
+            IF OBJECT_ID('tblStaffNotification', 'U') IS NULL
+            BEGIN
+                CREATE TABLE [dbo].[tblStaffNotification] (
+                    [NotificationID] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                    [UserID] INT NOT NULL,
+                    [Title] NVARCHAR(200) NOT NULL,
+                    [Message] NVARCHAR(1500) NOT NULL,
+                    [Category] NVARCHAR(30) NOT NULL,
+                    [NotificationType] NVARCHAR(50) NOT NULL,
+                    [EventKey] NVARCHAR(120) NOT NULL,
+                    [RelatedID] BIGINT NULL,
+                    [ActionUrl] NVARCHAR(300) NULL,
+                    [IsRead] BIT NOT NULL DEFAULT 0,
+                    [ReadAt] DATETIME NULL,
+                    [IsClosed] BIT NOT NULL DEFAULT 0,
+                    [IsDeleted] BIT NOT NULL DEFAULT 0,
+                    [CreatedAt] DATETIME NOT NULL DEFAULT GETDATE(),
+                    [UpdatedAt] DATETIME NOT NULL DEFAULT GETDATE()
+                );
+                CREATE UNIQUE INDEX [UX_tblStaffNotification_User_Event] ON [dbo].[tblStaffNotification] ([UserID], [EventKey]);
+                CREATE INDEX [IX_tblStaffNotification_User_Read] ON [dbo].[tblStaffNotification] ([UserID], [IsDeleted], [IsRead], [CreatedAt] DESC);
+=======
             IF OBJECT_ID('tblChatAudit', 'U') IS NULL
             BEGIN
                 CREATE TABLE [dbo].[tblChatAudit] (
@@ -138,6 +161,7 @@ try
                     [Success] BIT NOT NULL DEFAULT 0,
                     [CreatedDate] DATETIME NOT NULL DEFAULT GETDATE()
                 );
+>>>>>>> 22a421738e2c1227c3cdf84f9820774d9aea62e8
             END
         ");
     }
