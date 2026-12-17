@@ -1,3 +1,7 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using LibraryManagement.Helpers;
 using LibraryManagement.Models;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +32,8 @@ namespace LibraryManagement.Services
     {
         public List<RetrievedChunk> Hits { get; init; } = new();
         public bool HasRelevant => Hits.Any(h => h.PassedThreshold);
+        public long EmbeddingMs { get; init; }
+        public long VectorSearchMs { get; init; }
     }
 
     public class DocumentRetriever
@@ -36,6 +42,7 @@ namespace LibraryManagement.Services
         private static string _cacheModel = string.Empty;
         private static DateTime _cacheTime = DateTime.MinValue;
         private static readonly SemaphoreSlim Lock = new(1, 1);
+        private static readonly ConcurrentDictionary<string, (DateTime ExpiresAt, RetrievalResult Result)> _queryCache = new();
 
         private readonly DataContext _db;
         private readonly EmbeddingClient _embed;
@@ -54,7 +61,11 @@ namespace LibraryManagement.Services
             _log = log;
         }
 
-        public static void Invalidate() => _cache = null;
+        public static void Invalidate()
+        {
+            _cache = null;
+            _queryCache.Clear();
+        }
 
         private bool CacheValid() =>
             _cache != null && _cacheModel == _opt.EmbeddingModel
@@ -107,18 +118,52 @@ namespace LibraryManagement.Services
             }
         }
 
+        private static string NormalizeText(string? input)
+        {
+            if (string.IsNullOrWhiteSpace(input)) return string.Empty;
+            string decomposed = input.Trim().Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder(decomposed.Length);
+            foreach (char c in decomposed)
+            {
+                if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+                {
+                    sb.Append(c == 'đ' ? 'd' : (c == 'Đ' ? 'D' : c));
+                }
+            }
+            return sb.ToString().Normalize(NormalizationForm.FormC).ToLowerInvariant();
+        }
+
         public async Task<RetrievalResult> SearchAsync(string question, CancellationToken ct, bool debug = false)
         {
+            string normKey = $"{_opt.EmbeddingModel}:{NormalizeText(question)}";
+            if (!debug && _queryCache.TryGetValue(normKey, out var cached) && cached.ExpiresAt > DateTime.UtcNow)
+            {
+                _log.LogInformation("RAG cache hit cho '{Question}' (EmbeddingMs=0, VectorSearchMs=0)", question);
+                return cached.Result;
+            }
+
             var all = await LoadAsync(ct);
             if (all.Count == 0) return new RetrievalResult();
 
+            var embSw = Stopwatch.StartNew();
             float[] q = await _embed.EmbedOneAsync(question, ct);
+            embSw.Stop();
+
+            var vecSw = Stopwatch.StartNew();
+            var qTokens = NormalizeText(question)
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(t => t.Length >= 3)
+                .Distinct()
+                .ToList();
 
             var scored = all
                 .Where(c => c.Vector.Length == q.Length)
                 .Select(c =>
                 {
-                    float score = VectorHelper.Dot(q, c.Vector);
+                    float baseScore = VectorHelper.Dot(q, c.Vector);
+                    string normTitle = NormalizeText(c.SourceTitle);
+                    bool titleHit = qTokens.Count > 0 && qTokens.Any(t => normTitle.Contains(t));
+                    float score = titleHit ? Math.Min(1.0f, baseScore + 0.06f) : baseScore;
                     return new RetrievedChunk
                     {
                         Chunk = c,
@@ -130,11 +175,25 @@ namespace LibraryManagement.Services
                 .ToList();
 
             var hits = scored.Where(r => debug || r.PassedThreshold).Take(_opt.TopK).ToList();
+            vecSw.Stop();
 
-            _log.LogInformation("RAG: câu hỏi '{Question}', điểm cao nhất {Best:F3}, giữ {Count} đoạn",
-                question, scored.Count == 0 ? 0 : scored[0].Score, hits.Count);
+            _log.LogInformation(
+                "RAG: câu hỏi '{Question}', điểm cao nhất {Best:F3}, giữ {Count} đoạn (EmbeddingMs={EmbMs}, VectorSearchMs={VecMs})",
+                question, scored.Count == 0 ? 0 : scored[0].Score, hits.Count, embSw.ElapsedMilliseconds, vecSw.ElapsedMilliseconds);
 
-            return new RetrievalResult { Hits = hits };
+            var result = new RetrievalResult
+            {
+                Hits = hits,
+                EmbeddingMs = embSw.ElapsedMilliseconds,
+                VectorSearchMs = vecSw.ElapsedMilliseconds
+            };
+
+            if (!debug && _queryCache.Count < 200)
+            {
+                _queryCache[normKey] = (DateTime.UtcNow.AddMinutes(2), result);
+            }
+
+            return result;
         }
     }
 }

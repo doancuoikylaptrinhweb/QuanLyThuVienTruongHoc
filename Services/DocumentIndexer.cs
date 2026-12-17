@@ -63,10 +63,26 @@ namespace LibraryManagement.Services
                     cleanBody
                 }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
-                docs.Add(new IndexDoc("Book", b.BookID, title, $"/Home/Details/{b.BookID}", fullText));
+                docs.Add(new IndexDoc("Book", b.BookID, title, $"/Book/Detail/{b.BookID}", fullText));
             }
 
-            // 2. Tác giả có tiểu sử
+            // 2. Thể loại sách
+            var catDocs = await _db.Categories.AsNoTracking()
+                .Where(c => c.IsActive)
+                .Select(c => new { c.CategoryID, c.CategoryName, c.Description })
+                .ToListAsync(ct);
+
+            foreach (var c in catDocs)
+            {
+                string catTitle = string.IsNullOrWhiteSpace(c.CategoryName) ? $"Thể loại #{c.CategoryID}" : c.CategoryName.Trim();
+                string catDesc = TextChunker.CleanHtml(c.Description);
+                string text = string.IsNullOrWhiteSpace(catDesc)
+                    ? $"Thể loại sách trong thư viện: {catTitle}."
+                    : $"Thể loại: {catTitle}. Mô tả: {catDesc}";
+                docs.Add(new IndexDoc("Category", c.CategoryID, $"Thể loại: {catTitle}", $"/Lookup?categoryId={c.CategoryID}", text));
+            }
+
+            // 3. Tác giả có tiểu sử
             var authorDocs = await _db.Authors.AsNoTracking()
                 .Where(a => a.IsActive != false && a.Bio != null && a.Bio != "")
                 .Select(a => new { a.AuthorID, a.AuthorName, a.Bio })
@@ -112,6 +128,51 @@ namespace LibraryManagement.Services
 
             DocumentRetriever.Invalidate();
             return result;
+        }
+
+        public async Task SyncBookAsync(long bookId, CancellationToken ct = default)
+        {
+            var b = await _db.Books.AsNoTracking().FirstOrDefaultAsync(x => x.BookID == bookId, ct);
+            if (b == null || b.IsActive != true)
+            {
+                await RemoveBookAsync(bookId, ct);
+                return;
+            }
+
+            var catName = await _db.Categories.AsNoTracking()
+                .Where(c => c.CategoryID == b.CategoryID)
+                .Select(c => c.CategoryName)
+                .FirstOrDefaultAsync(ct) ?? string.Empty;
+            var authName = await _db.Authors.AsNoTracking()
+                .Where(a => a.AuthorID == b.AuthorID)
+                .Select(a => a.AuthorName)
+                .FirstOrDefaultAsync(ct) ?? string.Empty;
+
+            string title = string.IsNullOrWhiteSpace(b.Title) ? $"Sách #{b.BookID}" : b.Title.Trim();
+            string code = !string.IsNullOrWhiteSpace(b.BookCode) ? b.BookCode : $"MS{b.BookID:D4}";
+            string fullText = string.Join("\n", new[]
+            {
+                $"Mã sách: {code}. Thể loại: {catName}. Tác giả: {authName}. Năm xuất bản: {b.PublishYear}.",
+                TextChunker.CleanHtml(b.Summary),
+                TextChunker.CleanHtml(b.Contents)
+            }.Where(s => !string.IsNullOrWhiteSpace(s)));
+
+            var doc = new IndexDoc("Book", b.BookID, title, $"/Book/Detail/{b.BookID}", fullText);
+            await IndexOneAsync(doc, force: false, new IndexResult(), ct);
+            DocumentRetriever.Invalidate();
+        }
+
+        public async Task RemoveBookAsync(long bookId, CancellationToken ct = default)
+        {
+            var old = await _db.KnowledgeChunks
+                .Where(c => c.SourceType == "Book" && c.SourceID == bookId)
+                .ToListAsync(ct);
+            if (old.Count > 0)
+            {
+                _db.KnowledgeChunks.RemoveRange(old);
+                await _db.SaveChangesAsync(ct);
+            }
+            DocumentRetriever.Invalidate();
         }
 
         private async Task IndexOneAsync(IndexDoc doc, bool force, IndexResult result, CancellationToken ct)

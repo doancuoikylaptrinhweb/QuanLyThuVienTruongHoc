@@ -30,6 +30,27 @@ builder.Services.AddHttpClient<LibraryManagement.Services.EmbeddingClient>();
 builder.Services.AddScoped<LibraryManagement.Services.DocumentIndexer>();
 builder.Services.AddScoped<LibraryManagement.Services.DocumentRetriever>();
 
+// Đăng ký Semantic Kernel & ChatCompletion (hỗ trợ cả Ollama cục bộ và Gemini API)
+var aiModelId = builder.Configuration["AI:ModelId"] ?? "qwen2.5:7b";
+var aiEndpoint = new Uri(builder.Configuration["AI:Endpoint"] ?? "http://localhost:11434/v1");
+var aiApiKey = builder.Configuration["AI:ApiKey"];
+if (string.IsNullOrWhiteSpace(aiApiKey))
+{
+    aiApiKey = "ollama";
+}
+
+builder.Services.AddOpenAIChatCompletion(
+    modelId: aiModelId,
+    endpoint: aiEndpoint,
+    apiKey: aiApiKey
+);
+builder.Services.AddTransient<Kernel>(sp => new Kernel(sp));
+
+builder.Services.AddSingleton<LibraryManagement.Services.ChatIntentClassifier>();
+builder.Services.AddScoped<LibraryManagement.Services.BookInventoryService>();
+builder.Services.AddScoped<LibraryManagement.Services.PersonalBorrowService>();
+builder.Services.AddScoped<LibraryManagement.Services.BorrowExtensionService>();
+builder.Services.AddScoped<LibraryManagement.Services.ChatErrorHandler>();
 builder.Services.AddScoped<LibraryManagement.Plugins.BookPlugin>();
 builder.Services.AddScoped<LibraryManagement.Plugins.BorrowPlugin>();
 builder.Services.AddScoped<LibraryManagement.Plugins.LibraryInfoPlugin>();

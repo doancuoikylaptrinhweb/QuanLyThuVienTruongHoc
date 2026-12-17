@@ -16,11 +16,13 @@ namespace LibraryManagement.Controllers
     {
         private readonly DataContext _context;
         private readonly ChatCommandService _chat;
+        private readonly BookInventoryService _inventory;
 
-        public HomeController(DataContext context, ChatCommandService chat)
+        public HomeController(DataContext context, ChatCommandService chat, BookInventoryService inventory)
         {
             _context = context;
             _chat = chat;
+            _inventory = inventory;
         }
 
         // =====================================================================
@@ -43,6 +45,7 @@ namespace LibraryManagement.Controllers
                 .Skip((currentPage - 1) * pageSize)
                 .Take(pageSize)
                 .ToList();
+            _inventory.SynchronizeBooksAsync(pagedBooks).GetAwaiter().GetResult();
 
             ViewBag.SearchString = searchString;
             ViewBag.SelectedCategory = categoryId;
@@ -70,6 +73,7 @@ namespace LibraryManagement.Controllers
                 .Skip((currentPage - 1) * pageSize)
                 .Take(pageSize)
                 .ToList();
+            _inventory.SynchronizeBooksAsync(pagedBooks).GetAwaiter().GetResult();
 
             ViewBag.SearchString = searchString;
             ViewBag.SelectedCategory = categoryId;
@@ -223,6 +227,7 @@ namespace LibraryManagement.Controllers
             {
                 return NotFound();
             }
+            _inventory.SynchronizeBooksAsync(new[] { book }).GetAwaiter().GetResult();
 
             ViewBag.Category = _context.Categories.Find(book.CategoryID);
             ViewBag.Author = _context.Authors.Find(book.AuthorID);

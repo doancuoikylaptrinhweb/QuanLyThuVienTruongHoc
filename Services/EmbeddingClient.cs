@@ -17,7 +17,8 @@ namespace LibraryManagement.Services
             _opt = options.Value;
 
             _http.BaseAddress = new Uri(_opt.EmbeddingEndpoint.TrimEnd('/') + "/");
-            _http.Timeout = TimeSpan.FromSeconds(120);
+            int timeoutSec = Math.Clamp(_opt.EmbeddingTimeoutSeconds, 5, 120);
+            _http.Timeout = TimeSpan.FromSeconds(timeoutSec);
             if (!string.IsNullOrWhiteSpace(_opt.EmbeddingApiKey))
             {
                 _http.DefaultRequestHeaders.Authorization =
