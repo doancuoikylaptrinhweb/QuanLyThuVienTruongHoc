@@ -7,11 +7,12 @@ namespace LibraryManagement.Services
         public string EmbeddingModel { get; set; } = "bge-m3";
         public int EmbeddingBatchSize { get; set; } = 16;
         public int EmbeddingDelayMs { get; set; } = 0;
+        public int EmbeddingTimeoutSeconds { get; set; } = 15;
 
         public int ChunkSize { get; set; } = 800;
         public int ChunkOverlap { get; set; } = 150;
 
-        public float MinScore { get; set; } = 0.45f;
-        public int TopK { get; set; } = 5;
+        public float MinScore { get; set; } = 0.38f;
+        public int TopK { get; set; } = 6;
     }
 }

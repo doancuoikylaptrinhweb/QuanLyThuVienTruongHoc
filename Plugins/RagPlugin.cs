@@ -29,7 +29,7 @@ namespace LibraryManagement.Plugins
 
             var retrieval = await _retriever.SearchAsync(query, ct);
             if (!retrieval.HasRelevant)
-                return "Không tìm thấy đoạn văn bản nào đủ liên quan trong kho tri thức RAG của thư viện.";
+                return ChatErrorHandler.GetFriendlyMessage(ChatErrorCategory.RagNotFound);
 
             var groups = retrieval.Hits
                 .GroupBy(h => new { h.Chunk.SourceType, h.Chunk.SourceID, h.Chunk.SourceTitle, h.Chunk.SourceUrl })

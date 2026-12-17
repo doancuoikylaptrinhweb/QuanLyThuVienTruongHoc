@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LibraryManagement.Helpers;
 using LibraryManagement.Models;
 using LibraryManagement.Services;
@@ -14,34 +15,38 @@ namespace LibraryManagement.Controllers
         private const int MaxMessages = 12;
 
         private readonly AgentChatService _agent;
+        private readonly ChatErrorHandler _errorHandler;
         private readonly IMemoryCache _cache;
         private readonly ILogger<ChatController> _logger;
-        private readonly IWebHostEnvironment _env;
 
         public ChatController(
             AgentChatService agent,
+            ChatErrorHandler errorHandler,
             IMemoryCache cache,
-            ILogger<ChatController> logger,
-            IWebHostEnvironment env)
+            ILogger<ChatController> logger)
         {
             _agent = agent;
+            _errorHandler = errorHandler;
             _cache = cache;
             _logger = logger;
-            _env = env;
         }
 
         [HttpPost("ask")]
         public async Task<IActionResult> Ask([FromBody] ChatRequest? request, CancellationToken ct)
         {
+            var sw = Stopwatch.StartNew();
+
             if (request == null)
             {
-                return BadRequest(new { error = "Dữ liệu gửi lên không hợp lệ (Request body rỗng)." });
+                string msg = ChatErrorHandler.GetFriendlyMessage(ChatErrorCategory.InvalidInput);
+                return BadRequest(new { error = msg, reply = msg, category = nameof(ChatErrorCategory.InvalidInput), retryable = false });
             }
 
             var message = request.Message?.Trim();
             if (string.IsNullOrEmpty(message) || message.Length > 500)
             {
-                return BadRequest(new { error = "Tin nhắn không hợp lệ (1–500 ký tự)." });
+                string msg = ChatErrorHandler.GetFriendlyMessage(ChatErrorCategory.InvalidInput);
+                return BadRequest(new { error = msg, reply = msg, category = nameof(ChatErrorCategory.InvalidInput), retryable = false });
             }
 
             // Giới hạn tần suất theo IP (tối đa 15 câu hỏi / phút)
@@ -50,9 +55,20 @@ namespace LibraryManagement.Controllers
             int count = _cache.Get<int>(rateKey);
             if (count >= 15)
             {
-                return StatusCode(429, new { error = "Bạn đang gửi quá nhanh. Vui lòng đợi một lát rồi thử lại." });
+                string msg = "Bạn đang gửi câu hỏi hơi nhanh. Vui lòng đợi một lát rồi thử lại nhé.";
+                return StatusCode(429, new { error = msg, reply = msg, category = "RateLimited", retryable = true });
             }
             _cache.Set(rateKey, count + 1, TimeSpan.FromMinutes(1));
+
+            // Chống xử lý trùng khi người dùng gửi liên tiếp trước khi yêu cầu trước hoàn tất
+            string sessionId = HttpContext.Session.Id;
+            string inflightKey = $"chat_inflight_{sessionId}";
+            if (_cache.TryGetValue(inflightKey, out bool isInFlight) && isInFlight)
+            {
+                string msg = "Trợ lý AI đang xử lý câu hỏi trước của bạn. Bạn vui lòng đợi trong giây lát nhé.";
+                return StatusCode(429, new { error = msg, reply = msg, category = "ConcurrentRequest", retryable = true });
+            }
+            _cache.Set(inflightKey, true, TimeSpan.FromMinutes(2));
 
             var turns = HttpContext.Session.Get<List<ChatTurn>>(HistoryKey) ?? new List<ChatTurn>();
 
@@ -70,34 +86,27 @@ namespace LibraryManagement.Controllers
 
                 return Ok(new { reply = answer.Text, sources = answer.Sources });
             }
-            catch (AiConfigurationException ex)
-            {
-                _logger.LogWarning(ex, "Thiếu cấu hình AI:ApiKey");
-                return StatusCode(500, new
-                {
-                    error = "Hệ thống AI chưa được cấu hình Groq API Key (AI:ApiKey). Vui lòng thiết lập User Secrets trước khi sử dụng."
-                });
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                _logger.LogWarning(ex, "Truy cập trái phép trong Chatbot");
-                return StatusCode(401, new { error = "Vui lòng đăng nhập để sử dụng chức năng này." });
-            }
-            catch (HttpRequestException ex)
-            {
-                _logger.LogError(ex, "Lỗi kết nối dịch vụ AI/Embedding: {Message}", ex.Message);
-                string err = _env.IsDevelopment()
-                    ? $"Lỗi kết nối dịch vụ AI: {ex.Message}"
-                    : "Không thể kết nối tới dịch vụ AI hoặc Ollama. Vui lòng thử lại sau.";
-                return StatusCode(500, new { error = err });
-            }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Lỗi hệ thống khi xử lý /api/chat/ask: {Message}", ex.Message);
-                string err = _env.IsDevelopment()
-                    ? $"Lỗi hệ thống: {ex.Message}"
-                    : "Đã xảy ra lỗi hệ thống khi xử lý yêu cầu. Vui lòng thử lại sau.";
-                return StatusCode(500, new { error = err });
+                var err = _errorHandler.HandleException(
+                    ex,
+                    HttpContext,
+                    nameof(ChatController),
+                    sw.ElapsedMilliseconds,
+                    HttpContext.RequestAborted.IsCancellationRequested);
+
+                return StatusCode(err.StatusCode, new
+                {
+                    error = err.UserMessage,
+                    reply = err.UserMessage,
+                    category = err.Category.ToString(),
+                    correlationId = err.CorrelationId,
+                    retryable = err.Retryable
+                });
+            }
+            finally
+            {
+                _cache.Remove(inflightKey);
             }
         }
 

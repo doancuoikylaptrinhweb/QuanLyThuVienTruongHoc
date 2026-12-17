@@ -194,6 +194,7 @@
 
     #lib-chat-form {
         display: flex;
+        align-items: flex-end;
         gap: 8px;
         padding: 10px 12px;
         background: #fff;
@@ -203,11 +204,20 @@
     #lib-chat-input {
         flex: 1;
         border: 1px solid #cbd5e1;
-        border-radius: 999px;
+        border-radius: 18px;
         padding: 8px 14px;
         font-size: 13.5px;
+        line-height: 1.4;
+        max-height: 96px;
+        resize: none;
+        overflow-y: auto;
         outline: none;
         transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .lib-msg.bot a {
+        color: #4f46e5;
+        font-weight: 600;
+        text-decoration: underline;
     }
     #lib-chat-input:focus {
         border-color: #6366f1;
@@ -259,7 +269,7 @@
     <div id="lib-chat-messages"></div>
 
     <form id="lib-chat-form" autocomplete="off">
-        <input id="lib-chat-input" type="text" maxlength="500" placeholder="Hỏi về sách, tồn kho, nội quy, phiếu mượn..." />
+        <textarea id="lib-chat-input" rows="1" maxlength="500" placeholder="Hỏi về sách, tồn kho, nội quy... (Shift+Enter xuống dòng)"></textarea>
         <button id="lib-chat-send" type="submit" aria-label="Gửi tin nhắn">
             <i class="bi bi-send-fill" style="font-size: 13px;"></i>
         </button>
@@ -286,8 +296,10 @@
         'Quy định trả sách quá hạn như thế nào?'
     ];
 
+    let isSending = false;
+
     function appendInlineMarkdown(parent, text) {
-        const regex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
+        const regex = /(\[[^\]]+\]\(\/[^\s)]+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|\/(?:Book\/Detail\/\d+|Lookup|Profile|OverdueBooks|Rules|About|Auth\/Login|Borrow\/Lookup))/g;
         let lastIndex = 0;
         let match;
         while ((match = regex.exec(text)) !== null) {
@@ -295,7 +307,22 @@
                 parent.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
             }
             const token = match[0];
-            if (token.startsWith('**') && token.endsWith('**')) {
+            if (token.startsWith('[')) {
+                const lm = /^\[([^\]]+)\]\((\/[^\s)]+)\)$/.exec(token);
+                if (lm) {
+                    const a = document.createElement('a');
+                    a.href = safeUrl(lm[2]);
+                    a.textContent = lm[1];
+                    parent.appendChild(a);
+                } else {
+                    parent.appendChild(document.createTextNode(token));
+                }
+            } else if (token.startsWith('/')) {
+                const a = document.createElement('a');
+                a.href = safeUrl(token);
+                a.textContent = token;
+                parent.appendChild(a);
+            } else if (token.startsWith('**') && token.endsWith('**')) {
                 const el = document.createElement('strong');
                 el.textContent = token.slice(2, -2);
                 parent.appendChild(el);
@@ -461,18 +488,36 @@
     closeBtn.addEventListener('click', function () { toggleChat(false); });
 
     resetBtn.addEventListener('click', async function () {
-        try { await fetch('/api/chat/reset', { method: 'POST' }); } catch (_) {}
+        try { await fetch('/api/chat/reset', { method: 'POST', credentials: 'same-origin' }); } catch (_) {}
         showWelcome();
         input.focus();
     });
 
+    input.addEventListener('input', function () {
+        input.style.height = 'auto';
+        input.style.height = Math.min(input.scrollHeight, 96) + 'px';
+    });
+
+    input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            if (!isSending) {
+                form.dispatchEvent(new Event('submit'));
+            }
+        }
+    });
+
     form.addEventListener('submit', async function (e) {
         e.preventDefault();
+        if (isSending) return;
+
         const text = input.value.trim();
         if (!text) return;
 
+        isSending = true;
         addMsg(text, 'user', false);
         input.value = '';
+        input.style.height = 'auto';
         sendBtn.disabled = true;
 
         const waiting = addThinkingMsg();
@@ -480,21 +525,48 @@
         try {
             const res = await fetch('/api/chat/ask', {
                 method: 'POST',
+                credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ message: text })
             });
 
             let data;
             try { data = await res.json(); }
-            catch (_) { data = { error: 'Máy chủ trả về dữ liệu không hợp lệ (mã ' + res.status + ').' }; }
+            catch (_) {
+                data = {
+                    error: 'Xin lỗi bạn! Hệ thống phản hồi chưa đúng định dạng mong muốn. Bạn vui lòng thử gửi lại câu hỏi nhé.',
+                    retryable: true
+                };
+            }
 
             waiting.classList.remove('thinking');
-            renderSafeMarkdown(waiting, data.reply || data.error || 'Chưa tìm thấy dữ liệu phù hợp.');
+            const replyText = data.reply || data.error || 'Xin lỗi bạn! Hiện chưa có dữ liệu phù hợp cho yêu cầu này.';
+            renderSafeMarkdown(waiting, replyText);
             renderSources(data.sources);
+
+            if ((!res.ok || data.error) && data.retryable) {
+                const retryWrap = document.createElement('div');
+                retryWrap.className = 'mt-2';
+                const retryBtn = document.createElement('button');
+                retryBtn.type = 'button';
+                retryBtn.className = 'btn btn-sm btn-outline-primary rounded-pill px-2 py-0';
+                retryBtn.style.fontSize = '12px';
+                retryBtn.textContent = '↻ Thử gửi lại';
+                retryBtn.addEventListener('click', function () {
+                    if (isSending) return;
+                    retryWrap.remove();
+                    waiting.remove();
+                    input.value = text;
+                    form.dispatchEvent(new Event('submit'));
+                });
+                retryWrap.appendChild(retryBtn);
+                waiting.appendChild(retryWrap);
+            }
         } catch (_) {
             waiting.classList.remove('thinking');
-            waiting.textContent = 'Không kết nối được máy chủ. Vui lòng thử lại sau.';
+            waiting.textContent = 'Không kết nối được tới máy chủ thư viện. Bạn vui lòng kiểm tra mạng và thử lại sau nhé.';
         } finally {
+            isSending = false;
             sendBtn.disabled = false;
             input.focus();
             scrollBottom();

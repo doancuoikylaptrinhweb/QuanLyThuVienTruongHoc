@@ -3,6 +3,7 @@
     using Microsoft.AspNetCore.Mvc.Rendering;
     using PagedList.Core;
     using LibraryManagement.Models;
+    using LibraryManagement.Services;
 
     namespace LibraryManagement.Areas.Admin.Controllers
     {
@@ -11,10 +12,29 @@
         public class BookController : AdminBaseController
         {
             private readonly DataContext _context;
+            private readonly DocumentIndexer _indexer;
+            private readonly BookInventoryService _inventory;
 
-            public BookController(DataContext context)
+            public BookController(DataContext context, DocumentIndexer indexer, BookInventoryService inventory)
             {
                 _context = context;
+                _indexer = indexer;
+                _inventory = inventory;
+            }
+
+            private void SafeSyncBookRag(long bookId, bool removeOnly = false)
+            {
+                try
+                {
+                    if (removeOnly)
+                        _indexer.RemoveBookAsync(bookId).GetAwaiter().GetResult();
+                    else
+                        _indexer.SyncBookAsync(bookId).GetAwaiter().GetResult();
+                }
+                catch
+                {
+                    DocumentRetriever.Invalidate();
+                }
             }
 
             // 1. HIỂN THỊ DANH SÁCH SÁCH CÓ TÌM KIẾM THEO MÃ & PHÂN TRANG (Lab 08)
@@ -110,6 +130,7 @@
                         _context.SaveChanges();
                     }
 
+                    SafeSyncBookRag(book.BookID);
                     TempData["Success"] = $"Thêm mới thành công sách [{book.Code}] '{book.Title}' (Tổng kho: {book.Quantity})!";
                     return RedirectToAction(nameof(Index));
                 }
@@ -136,8 +157,8 @@
                 ViewBag.AuthorList = new SelectList(_context.Authors, "AuthorID", "AuthorName", book.AuthorID);
                 ViewBag.PublisherList = new SelectList(_context.Publishers, "PublisherID", "PublisherName", book.PublisherID);
 
-                int currentlyBorrowed = _context.BorrowDetails.Count(d => d.BookID == id && !d.IsReturned);
-                ViewBag.CurrentlyBorrowed = currentlyBorrowed;
+                var snap = _inventory.GetSnapshotAsync(id).GetAwaiter().GetResult();
+                ViewBag.CurrentlyBorrowed = snap?.ActualBorrowedCount ?? 0;
 
                 return View(book);
             }
@@ -151,7 +172,8 @@
                 if (existingBook == null) return NotFound();
 
                 // Kiểm tra số sách đang được mượn
-                int currentlyBorrowed = _context.BorrowDetails.Count(d => d.BookID == book.BookID && !d.IsReturned);
+                var snap = _inventory.GetSnapshotAsync(book.BookID).GetAwaiter().GetResult();
+                int currentlyBorrowed = snap?.ActualBorrowedCount ?? 0;
 
                 // Quy tắc bảo toàn dữ liệu: Tổng kho không thể nhỏ hơn số sách đang cho mượn
                 if (book.Quantity < currentlyBorrowed)
@@ -191,6 +213,7 @@
                     existingBook.AvailableQuantity = Math.Max(0, book.Quantity - currentlyBorrowed);
 
                     _context.SaveChanges();
+                    SafeSyncBookRag(existingBook.BookID);
                     TempData["Success"] = $"Cập nhật thành công sách [{existingBook.Code}]! Tồn kho khả dụng: {existingBook.AvailableQuantity}/{existingBook.Quantity}.";
                     return RedirectToAction(nameof(Index));
                 }
@@ -213,6 +236,7 @@
 
                 book.IsActive = !(book.IsActive ?? false);
                 _context.SaveChanges();
+                SafeSyncBookRag(book.BookID, removeOnly: book.IsActive != true);
 
                 string statusText = (book.IsActive == true) ? "Hiển thị lưu hành" : "Ẩn khỏi danh mục";
                 TempData["Success"] = $"Đã chuyển trạng thái sách [{book.Code}] thành: {statusText}!";
@@ -245,6 +269,7 @@
                 {
                     book.IsActive = false; // Xóa mềm: Ngừng lưu hành
                     _context.SaveChanges();
+                    SafeSyncBookRag(book.BookID, removeOnly: true);
                     TempData["Success"] = $"Sách [{book.Code}] '{book.Title}' đã có lịch sử mượn trả trong hệ thống. Để bảo toàn toàn vẹn dữ liệu tham chiếu, hệ thống đã chuyển sang chế độ XÓA MỀM (Ngừng lưu hành)!";
                     return RedirectToAction(nameof(Index));
                 }
@@ -252,6 +277,7 @@
                 // QUY TẮC 3: Sách mới chưa từng phát sinh bất kỳ liên kết phiếu mượn nào -> Xóa cứng an toàn
                 _context.Books.Remove(book);
                 _context.SaveChanges();
+                SafeSyncBookRag(id, removeOnly: true);
                 TempData["Success"] = $"Đã xóa vĩnh viễn sách [{book.Code}] khỏi thư viện!";
                 return RedirectToAction(nameof(Index));
             }
@@ -261,30 +287,16 @@
             [Authorize(Roles = "Admin,Librarian")]
             public IActionResult SyncInventory()
             {
-                var allBooks = _context.Books.ToList();
-                int correctedCount = 0;
-
-                foreach (var b in allBooks)
-                {
-                    // Đếm chính xác số cuốn đang được mượn thực tế
-                    int currentlyBorrowed = _context.BorrowDetails.Count(d => d.BookID == b.BookID && !d.IsReturned);
-                    int realAvailable = Math.Max(0, b.Quantity - currentlyBorrowed);
-
-                    if (b.AvailableQuantity != realAvailable)
-                    {
-                        b.AvailableQuantity = realAvailable;
-                        correctedCount++;
-                    }
-                }
+                int totalBooks = _context.Books.Count();
+                int correctedCount = _inventory.ReconcileAllAsync().GetAwaiter().GetResult();
 
                 if (correctedCount > 0)
                 {
-                    _context.SaveChanges();
                     TempData["Success"] = $"Đồng bộ tồn kho hoàn tất! Đã hiệu chỉnh lại số lượng khả dụng cho {correctedCount} đầu sách có sai lệch.";
                 }
                 else
                 {
-                    TempData["Success"] = $"Kiểm định kho hoàn tất: Toàn bộ {allBooks.Count} đầu sách đều đồng bộ chính xác 100% với dữ liệu mượn trả!";
+                    TempData["Success"] = $"Kiểm định kho hoàn tất: Toàn bộ {totalBooks} đầu sách đều đồng bộ chính xác 100% với dữ liệu mượn trả!";
                 }
 
                 return RedirectToAction(nameof(Index));
