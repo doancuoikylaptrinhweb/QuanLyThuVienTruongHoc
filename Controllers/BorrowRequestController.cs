@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using LibraryManagement.Models;
@@ -5,6 +7,7 @@ using LibraryManagement.Utilities;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Mail;
 using System.Security.Claims;
 
 namespace LibraryManagement.Controllers
@@ -395,6 +398,87 @@ namespace LibraryManagement.Controllers
             ViewBag.OverdueBooks = BuildReaderOverdueList(tickets, allDetails, ViewBag.Books as Dictionary<long, tblBook> ?? new Dictionary<long, tblBook>());
 
             return View(tickets);
+        }
+
+        // 6B. CẬP NHẬT HỌ TÊN & EMAIL CÁ NHÂN (/Profile/Update)
+        [Authorize]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [Route("/Profile/Update")]
+        public async Task<IActionResult> UpdateProfile(string? fullName, string? email)
+        {
+            var idClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (!int.TryParse(idClaim, out int userId) || userId <= 0)
+            {
+                return Redirect("/Auth/Login?returnUrl=/Profile");
+            }
+
+            var user = _context.Users.Find(userId);
+            if (user == null || user.IsActive == false)
+            {
+                return Redirect("/Auth/Login");
+            }
+
+            string cleanName = (fullName ?? string.Empty).Trim();
+            string cleanEmail = (email ?? string.Empty).Trim();
+
+            if (string.IsNullOrWhiteSpace(cleanName))
+            {
+                TempData["Error"] = "Họ và tên không được để trống!";
+                return RedirectToAction(nameof(Profile));
+            }
+            if (cleanName.Length > 100)
+            {
+                TempData["Error"] = "Họ và tên không được vượt quá 100 ký tự!";
+                return RedirectToAction(nameof(Profile));
+            }
+
+            if (string.IsNullOrWhiteSpace(cleanEmail) || !MailAddress.TryCreate(cleanEmail, out var parsedMail) || parsedMail.Address != cleanEmail)
+            {
+                TempData["Error"] = "Email không đúng định dạng! Vui lòng nhập email hợp lệ.";
+                return RedirectToAction(nameof(Profile));
+            }
+
+            string lowerEmail = cleanEmail.ToLowerInvariant();
+            bool emailExists = _context.Users.Any(u => u.UserID != userId && u.Email != null && u.Email.ToLower() == lowerEmail);
+            if (emailExists)
+            {
+                TempData["Error"] = "Email này đã được sử dụng bởi tài khoản khác!";
+                return RedirectToAction(nameof(Profile));
+            }
+
+            // Chỉ cập nhật Họ tên & Email; không bao giờ cho sửa UserName, UserCode hoặc Role
+            user.FullName = cleanName;
+            user.Email = cleanEmail;
+            _context.SaveChanges();
+
+            // Cập nhật lại Cookie đăng nhập với Claim GivenName & Email mới
+            var claims = new List<Claim>
+            {
+                new Claim(ClaimTypes.NameIdentifier, user.UserID.ToString()),
+                new Claim(ClaimTypes.Name, user.UserName ?? string.Empty),
+                new Claim(ClaimTypes.GivenName, user.FullName ?? user.UserName ?? string.Empty),
+                new Claim(ClaimTypes.Email, user.Email ?? string.Empty),
+                new Claim(ClaimTypes.Role, user.Role ?? "Reader"),
+                new Claim("UserCode", user.Code)
+            };
+
+            var claimsIdentity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+            var authResult = await HttpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            var props = authResult?.Properties ?? new AuthenticationProperties
+            {
+                IsPersistent = false,
+                ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8)
+            };
+
+            await HttpContext.SignInAsync(
+                CookieAuthenticationDefaults.AuthenticationScheme,
+                new ClaimsPrincipal(claimsIdentity),
+                props
+            );
+
+            TempData["Success"] = "Cập nhật thông tin cá nhân thành công!";
+            return RedirectToAction(nameof(Profile));
         }
 
         // 7. DANH SÁCH SÁCH QUÁ HẠN CHƯA TRẢ CỦA ĐỘC GIẢ (/OverdueBooks)

@@ -27,6 +27,13 @@
                 <h4 class="fw-bold text-dark mb-1">Đăng Nhập Tài Khoản</h4>
                 <p class="text-muted small mb-4">Nhập thông tin tài khoản của bạn để tiếp tục.</p>
 
+                @if (TempData["AuthSuccess"] != null)
+                {
+                    <div class="alert alert-success rounded-3 py-2 px-3 small mb-3">
+                        <i class="bi bi-check-circle-fill me-1"></i> @TempData["AuthSuccess"]
+                    </div>
+                }
+
                 @if (ViewBag.Error != null)
                 {
                     <div class="alert alert-danger rounded-3 py-2 px-3 small mb-3">
