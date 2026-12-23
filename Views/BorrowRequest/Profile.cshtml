@@ -290,8 +290,20 @@
                                 }
                             </td>
                             <td>
-                                <span class="badge rounded-pill @(t.Status == "Đã trả" ? "bg-success-subtle text-success" : (t.Status == "Chờ duyệt trả" ? "bg-warning-subtle text-warning-emphasis" : "bg-primary-subtle text-primary")) px-3 py-1">
-                                    @(t.Status ?? "Đang mượn")
+                                @{
+                                    string pBadgeClass = t.Status switch
+                                    {
+                                        "Đã trả" => "bg-success-subtle text-success",
+                                        "Chờ duyệt trả" => "bg-warning-subtle text-warning-emphasis",
+                                        "Pending" => "bg-warning-subtle text-warning-emphasis",
+                                        "Đã hủy" => "bg-secondary-subtle text-secondary",
+                                        "Từ chối" => "bg-danger-subtle text-danger",
+                                        _ => "bg-primary-subtle text-primary"
+                                    };
+                                    string pStatusText = t.Status == "Pending" ? "Chờ duyệt mượn" : (t.Status ?? "Đang mượn");
+                                }
+                                <span class="badge rounded-pill @pBadgeClass px-3 py-1">
+                                    @pStatusText
                                 </span>
                             </td>
                             <td>@t.DisplayReturnCode</td>
@@ -303,6 +315,12 @@
                                             <i class="bi bi-arrow-return-left me-1"></i> Trả sách
                                         </button>
                                     </form>
+                                }
+                                else if (t.Status == "Pending")
+                                {
+                                    <a href="/BorrowRequest/MyRequests" class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold">
+                                        <i class="bi bi-x-circle me-1"></i> Hủy yêu cầu
+                                    </a>
                                 }
                                 else
                                 {

@@ -241,6 +241,14 @@
                                                     {
                                                         <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-1">Chờ duyệt mượn</span>
                                                     }
+                                                    else if (item.Status == "Đã hủy")
+                                                    {
+                                                        <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill px-3 py-1">Đã hủy</span>
+                                                    }
+                                                    else if (item.Status == "Từ chối")
+                                                    {
+                                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-1">Từ chối</span>
+                                                    }
                                                     else if (isPartial)
                                                     {
                                                         <div>
