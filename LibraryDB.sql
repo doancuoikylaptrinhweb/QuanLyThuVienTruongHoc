@@ -1,6 +1,6 @@
 ﻿-- =================================================================
 -- DỮ LIỆU CƠ SỞ DỮ LIỆU MỚI NHẤT: LibraryDB
--- Thời gian xuất tự động: 23/12/2026 21:42:01
+-- Thời gian xuất tự động: 23/12/2026 22:04:25
 -- Dự án: QuanLyThuVienTruongHoc (ASP.NET Core MVC)
 -- =================================================================
 USE [LibraryDB];
@@ -122,25 +122,25 @@ GO
 -- Bảng: [tblBorrowDetail] (18 bản ghi)
 -- -------------------------------------------------------------
 SET IDENTITY_INSERT [tblBorrowDetail] ON;
-INSERT INTO [tblBorrowDetail] ([DetailID], [TicketID], [BookID], [FineAmount], [IsReturned], [ReturnDate], [Note], [DueDate]) VALUES
-(1, 1, 1, 0.00, 0, NULL, NULL, NULL),
-(2, 2, 1, 0.00, 1, '2026-11-23 19:17:29', N'Hoàn kho toàn bộ qua nút thao tác nhanh', NULL),
-(3, 3, 2, 0.00, 1, '2026-11-23 20:22:40', NULL, NULL),
-(4, 4, 2, 0.00, 0, NULL, NULL, NULL),
-(5, 5, 2, 0.00, 0, NULL, NULL, NULL),
-(6, 6, 2, 0.00, 0, NULL, NULL, NULL),
-(7, 6, 3, 0.00, 0, NULL, NULL, NULL),
-(8, 7, 3, 0.00, 1, '2026-11-27 12:13:32', NULL, NULL),
-(9, 8, 2, 0.00, 0, NULL, NULL, NULL),
-(10, 9, 3, 0.00, 0, NULL, NULL, NULL),
-(11, 10, 11, 0.00, 0, NULL, NULL, NULL),
-(12, 11, 4, 0.00, 0, NULL, NULL, NULL),
-(13, 12, 5, 0.00, 0, NULL, NULL, NULL),
-(14, 13, 11, 0.00, 0, NULL, NULL, NULL),
-(15, 14, 9, 0.00, 0, NULL, NULL, NULL),
-(16, 15, 10, 0.00, 1, '2026-12-23 21:03:55', NULL, NULL),
-(17, 16, 11, 0.00, 0, NULL, NULL, NULL),
-(18, 17, 11, 0.00, 0, NULL, NULL, NULL);
+INSERT INTO [tblBorrowDetail] ([DetailID], [TicketID], [BookID], [FineAmount], [IsReturned], [ReturnDate], [Note], [DueDate], [ReturnStatus], [CompensationAmount], [FinePaymentStatus], [FinePaidDate], [FineCollectedByUserID], [FineCollectedByName], [ProcessedByUserID], [ProcessedByName]) VALUES
+(1, 1, 1, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(2, 2, 1, 0.00, 1, '2026-11-23 19:17:29', N'Hoàn kho toàn bộ qua nút thao tác nhanh', NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(3, 3, 2, 0.00, 1, '2026-11-23 20:22:40', NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(4, 4, 2, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(5, 5, 2, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(6, 6, 2, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(7, 6, 3, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(8, 7, 3, 0.00, 1, '2026-11-27 12:13:32', NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(9, 8, 2, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(10, 9, 3, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(11, 10, 11, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(12, 11, 4, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(13, 12, 5, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(14, 13, 11, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(15, 14, 9, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(16, 15, 10, 0.00, 1, '2026-12-23 21:03:55', NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(17, 16, 11, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL),
+(18, 17, 11, 0.00, 0, NULL, NULL, NULL, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, NULL);
 SET IDENTITY_INSERT [tblBorrowDetail] OFF;
 GO
 
