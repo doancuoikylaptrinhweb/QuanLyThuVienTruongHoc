@@ -179,10 +179,14 @@
                                                 <!-- Tên sách & tác giả -->
                                                 <td>
                                                     <strong class="text-dark d-block">@item.Title</strong>
-                                                    <div class="small text-muted d-flex gap-2 align-items-center">
+                                                    <div class="small text-muted d-flex flex-wrap gap-2 align-items-center">
                                                         <span><i class="bi bi-person me-1"></i>@authName</span>
                                                         <span>•</span>
                                                         <span class="badge bg-light text-secondary border">@catName</span>
+                                                        <span>•</span>
+                                                        <span class="badge @(string.IsNullOrWhiteSpace(item.Floor) && string.IsNullOrWhiteSpace(item.ShelfCode) ? "bg-light text-muted border" : "bg-danger-subtle text-danger border border-danger-subtle")">
+                                                            <i class="bi bi-geo-alt-fill me-1"></i>@item.DisplayLocation
+                                                        </span>
                                                     </div>
                                                 </td>
 

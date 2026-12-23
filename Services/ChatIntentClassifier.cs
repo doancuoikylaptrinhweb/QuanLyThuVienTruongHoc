@@ -12,7 +12,9 @@ namespace LibraryManagement.Services
         CATEGORY_SEARCH,
         INVENTORY,
         BORROWING,
-        BORROW_EXTENSION,
+        EXTENSION_QUOTA,
+        EXTENSION_GUIDE,
+        BORROW_EXTENSION_BLOCKED,
         OVERDUE_POLICY,
         RAG,
         GENERAL_AI
@@ -168,42 +170,53 @@ namespace LibraryManagement.Services
                 };
             }
 
-            // 4. BORROW_EXTENSION: Yêu cầu gia hạn phiếu mượn / gia hạn sách (tách biệt hoàn toàn với tra cứu BORROWING)
-            if (norm.Contains("gia han"))
+            // 4. Phân tách rõ các câu hỏi liên quan gia hạn: tra cứu lượt (chỉ đọc), hướng dẫn cách gia hạn, và chặn thực hiện gia hạn qua hội thoại
+            if (norm.Contains("gia han") || norm.Contains("muon sach lau hon") || norm.Contains("muon lau hon"))
             {
-                int days = 7;
-                var daysMatch = Regex.Match(norm, @"(\d+)\s*ngay", RegexOptions.IgnoreCase);
-                if (daysMatch.Success && int.TryParse(daysMatch.Groups[1].Value, out int parsedDays))
+                bool asksQuota =
+                    norm.Contains("con bao nhieu luot") || norm.Contains("con may luot") ||
+                    norm.Contains("con duoc gia han") || norm.Contains("may lan") ||
+                    norm.Contains("bao nhieu lan") || norm.Contains("so luot");
+                if (asksQuota)
                 {
-                    days = parsedDays;
+                    return new IntentTask
+                    {
+                        Intent = ChatIntent.EXTENSION_QUOTA,
+                        ClauseText = clause,
+                        NormalizedClause = norm
+                    };
                 }
 
-                string? hint = null;
-                var pmMatch = Regex.Match(norm, @"\bPM\s*0*(\d+)\b", RegexOptions.IgnoreCase);
-                if (pmMatch.Success)
+                bool asksHowTo =
+                    norm.Contains("cach gia han") || norm.Contains("lam sao de gia han") ||
+                    norm.Contains("huong dan gia han") || norm.Contains("muon biet cach gia han");
+                if (asksHowTo)
                 {
-                    hint = $"PM{int.Parse(pmMatch.Groups[1].Value):D4}";
-                }
-                else
-                {
-                    var bookHintMatch = Regex.Match(norm, @"gia han(?:\s+them\s+\d+\s+ngay)?(?:\s+cho)?\s+sach\s+(.+?)(?:\s+them\s+\d+\s+ngay)?$", RegexOptions.IgnoreCase);
-                    if (bookHintMatch.Success)
+                    return new IntentTask
                     {
-                        string candidate = bookHintMatch.Groups[1].Value.Trim();
-                        if (candidate.Length >= 2 && candidate != "cua toi" && candidate != "cua minh")
-                        {
-                            hint = candidate;
-                        }
-                    }
+                        Intent = ChatIntent.EXTENSION_GUIDE,
+                        ClauseText = clause,
+                        NormalizedClause = norm
+                    };
                 }
 
                 return new IntentTask
                 {
-                    Intent = ChatIntent.BORROW_EXTENSION,
+                    Intent = ChatIntent.BORROW_EXTENSION_BLOCKED,
                     ClauseText = clause,
-                    NormalizedClause = norm,
-                    ExtensionHint = hint,
-                    ExtensionDays = days
+                    NormalizedClause = norm
+                };
+            }
+
+            // Chặn các câu "Đồng ý" / "Xác nhận" / "Hủy gia hạn" đứng riêng lẻ để không tiếp tục luồng xác nhận gia hạn cũ
+            if (norm is "dong y" or "xac nhan" or "dong y gia han" or "xac nhan gia han" or "huy gia han" or "khong gia han"
+                || Regex.IsMatch(norm, @"^(dong y|xac nhan|huy)\s+(gia han\s+)?(phieu\s+)?PM\s*0*\d+$", RegexOptions.IgnoreCase))
+            {
+                return new IntentTask
+                {
+                    Intent = ChatIntent.BORROW_EXTENSION_BLOCKED,
+                    ClauseText = clause,
+                    NormalizedClause = norm
                 };
             }
 

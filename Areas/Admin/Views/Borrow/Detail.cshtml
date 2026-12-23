@@ -6,11 +6,18 @@
     var user = ViewBag.User as tblUser;
     var details = ViewBag.Details as List<tblBorrowDetail> ?? new List<tblBorrowDetail>();
     var books = ViewBag.Books as Dictionary<long, tblBook> ?? new Dictionary<long, tblBook>();
+    var extHistory = ViewBag.ExtensionHistory as List<tblBorrowExtension> ?? new List<tblBorrowExtension>();
+    int onlineExtCount = ViewBag.OnlineExtensionCount is int oc ? oc : 0;
+    int adminExtCount = ViewBag.AdminExtensionCount is int ac ? ac : 0;
 
     int totalBooks = details.Count;
     int returnedBooks = details.Count(d => d.IsReturned);
     int remainingBooks = totalBooks - returnedBooks;
-    bool isOverdue = Model.Status != "Đã trả" && DateTime.Now.Date > Model.DueDate.Date;
+    bool isExtendableStatus = Model.Status == "Đang mượn" || Model.Status == "Trả một phần";
+    var unreturnedDetails = details.Where(d => !d.IsReturned).ToList();
+    DateTime effectiveTicketDue = unreturnedDetails.Count > 0 ? unreturnedDetails.Max(d => d.DueDate ?? Model.DueDate) : Model.DueDate;
+    bool isOverdue = Model.Status != "Đã trả" && DateTime.Now.Date > (unreturnedDetails.Count > 0 ? unreturnedDetails.Min(d => d.DueDate ?? Model.DueDate) : Model.DueDate).Date;
+    bool canExtendTicket = isExtendableStatus && remainingBooks > 0 && !isOverdue;
 }
 
 <main id="main" class="main">
@@ -29,7 +36,14 @@
             </h3>
         </div>
 
-        <div class="d-flex align-items-center gap-2 mt-3 mt-md-0">
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-3 mt-md-0">
+            @if (canExtendTicket)
+            {
+                <button type="button" class="btn btn-warning text-dark rounded-pill px-4 py-2 fw-semibold shadow-sm d-flex align-items-center gap-2"
+                        data-bs-toggle="modal" data-bs-target="#extendTicketModal">
+                    <i class="bi bi-calendar-plus"></i> Gia hạn phiếu mượn
+                </button>
+            }
             @if (remainingBooks > 0)
             {
                 <form method="post" asp-area="Admin" asp-controller="Borrow" asp-action="ReturnTicket" asp-route-id="@Model.TicketID"
@@ -154,7 +168,7 @@
                         <span class="text-muted">Ngày hoàn tất trả:</span>
                         <strong class="text-dark">@(Model.ReturnDate.HasValue ? Model.ReturnDate.Value.ToString("dd/MM/yyyy HH:mm") : "---")</strong>
                     </li>
-                    <li class="d-flex justify-content-between pt-1">
+                    <li class="d-flex justify-content-between pt-1 pb-2 border-bottom">
                         <span class="text-muted">Trạng thái:</span>
                         @if (Model.Status == "Đã trả")
                         {
@@ -166,8 +180,16 @@
                         }
                         else
                         {
-                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-1">Đang mượn</span>
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-1">@(Model.Status ?? "Đang mượn")</span>
                         }
+                    </li>
+                    <li class="d-flex justify-content-between pt-1">
+                        <span class="text-muted">Gia hạn Online:</span>
+                        <span class="badge @(onlineExtCount >= 1 ? "bg-danger-subtle text-danger border border-danger-subtle" : "bg-light text-secondary border") rounded-pill px-2 py-1">@onlineExtCount/1 lần</span>
+                    </li>
+                    <li class="d-flex justify-content-between pt-1">
+                        <span class="text-muted">Gia hạn Admin:</span>
+                        <span class="badge @(adminExtCount > 0 ? "bg-primary-subtle text-primary border border-primary-subtle" : "bg-light text-secondary border") rounded-pill px-2 py-1">@adminExtCount lần</span>
                     </li>
                 </ul>
             </div>
@@ -191,17 +213,18 @@
                             <th class="ps-4" style="width: 110px;">Mã sách</th>
                             <th style="width: 70px;">Bìa</th>
                             <th>Tên sách</th>
-                            <th class="text-center" style="width: 140px;">Trạng thái kho</th>
+                            <th class="text-center" style="width: 120px;">Hạn trả</th>
+                            <th class="text-center" style="width: 130px;">Trạng thái kho</th>
                             <th class="text-center" style="width: 140px;">Ngày hoàn kho</th>
                             <th>Ghi chú hoàn kho</th>
-                            <th class="text-center pe-4" style="width: 190px;">Thao tác</th>
+                            <th class="text-center pe-4" style="width: 240px;">Thao tác</th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (details.Count == 0)
                         {
                             <tr>
-                                <td colspan="7" class="text-center py-4 text-muted">
+                                <td colspan="8" class="text-center py-4 text-muted">
                                     Không có cuốn sách nào trong chi tiết phiếu mượn này.
                                 </td>
                             </tr>
@@ -233,6 +256,25 @@
                                         <div class="small text-muted">Năm XB: @(book?.PublishYear.ToString() ?? "---")</div>
                                     </td>
 
+                                    @{
+                                        DateTime itemDue = item.DueDate ?? Model.DueDate;
+                                        bool itemOverdue = !item.IsReturned && DateTime.Now.Date > itemDue.Date;
+                                        bool canExtendItem = isExtendableStatus && !item.IsReturned && !itemOverdue;
+                                    }
+
+                                    <!-- Hạn trả riêng của cuốn -->
+                                    <td class="text-center">
+                                        @if (itemOverdue)
+                                        {
+                                            <span class="text-danger fw-bold">@itemDue.ToString("dd/MM/yyyy")</span>
+                                            <div class="small text-danger">Quá hạn</div>
+                                        }
+                                        else
+                                        {
+                                            <span class="fw-semibold text-dark">@itemDue.ToString("dd/MM/yyyy")</span>
+                                        }
+                                    </td>
+
                                     <!-- Trạng thái hoàn kho từng cuốn -->
                                     <td class="text-center">
                                         @if (item.IsReturned)
@@ -261,14 +303,78 @@
                                         </span>
                                     </td>
 
-                                    <!-- Nút hoàn kho từng cuốn -->
+                                    <!-- Nút gia hạn & hoàn kho từng cuốn -->
                                     <td class="text-center pe-4">
                                         @if (!item.IsReturned)
                                         {
-                                            <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 shadow-sm"
-                                                    data-bs-toggle="modal" data-bs-target="#returnSingleModal-@item.DetailID">
-                                                <i class="bi bi-check2-circle me-1"></i> Hoàn kho cuốn này
-                                            </button>
+                                            <div class="d-flex flex-wrap gap-1 justify-content-center">
+                                                @if (canExtendItem)
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-warning text-dark rounded-pill px-3 shadow-sm fw-semibold"
+                                                            data-bs-toggle="modal" data-bs-target="#extendSingleModal-@item.DetailID">
+                                                        <i class="bi bi-calendar-plus me-1"></i> Gia hạn
+                                                    </button>
+                                                }
+                                                <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 shadow-sm"
+                                                        data-bs-toggle="modal" data-bs-target="#returnSingleModal-@item.DetailID">
+                                                    <i class="bi bi-check2-circle me-1"></i> Hoàn kho
+                                                </button>
+                                            </div>
+
+                                            @if (canExtendItem)
+                                            {
+                                                <div class="modal fade" id="extendSingleModal-@item.DetailID" tabindex="-1" aria-hidden="true">
+                                                    <div class="modal-dialog modal-dialog-centered">
+                                                        <div class="modal-content border-0 shadow-lg rounded-4">
+                                                            <div class="modal-header bg-warning text-dark">
+                                                                <h5 class="modal-title fw-bold">
+                                                                    <i class="bi bi-calendar-plus me-2"></i> Gia Hạn Sách (Admin)
+                                                                </h5>
+                                                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                                            </div>
+                                                            <form method="post" asp-area="Admin" asp-controller="Borrow" asp-action="ExtendBookItem">
+                                                                <input type="hidden" name="detailId" value="@item.DetailID" />
+                                                                <input type="hidden" name="ticketId" value="@Model.TicketID" />
+                                                                <div class="modal-body text-start p-4">
+                                                                    <div class="p-3 bg-light rounded-3 mb-3 border small">
+                                                                        <div><strong>Mã phiếu:</strong> @Model.Code</div>
+                                                                        <div><strong>Độc giả:</strong> @(user?.FullName ?? user?.UserName ?? "Bạn đọc #" + Model.UserID)</div>
+                                                                        <div><strong>Sách:</strong> [@(book?.Code ?? $"MS{item.BookID:D4}")] @(book?.Title ?? "Sách #" + item.BookID)</div>
+                                                                        <div><strong>Lượt gia hạn Online:</strong> @onlineExtCount/1 lần *(Admin không bị giới hạn này)*</div>
+                                                                    </div>
+                                                                    <div class="row g-3 mb-3">
+                                                                        <div class="col-6">
+                                                                            <label class="form-label fw-semibold small">Hạn trả hiện tại</label>
+                                                                            <input type="text" class="form-control bg-light" value="@itemDue.ToString("dd/MM/yyyy")" readonly />
+                                                                        </div>
+                                                                        <div class="col-6">
+                                                                            <label class="form-label fw-semibold small">Số ngày gia hạn</label>
+                                                                            <select name="days" class="form-select ext-days-select" data-base-date="@itemDue.ToString("yyyy-MM-dd")" data-preview-target="#singleExtPreview-@item.DetailID">
+                                                                                <option value="7" selected>7 ngày</option>
+                                                                                <option value="14">14 ngày</option>
+                                                                                <option value="30">30 ngày</option>
+                                                                            </select>
+                                                                        </div>
+                                                                    </div>
+                                                                    <div class="alert alert-info py-2 px-3 small rounded-3 mb-3">
+                                                                        <i class="bi bi-calendar-check me-1"></i> Hạn trả mới dự kiến: <strong id="singleExtPreview-@item.DetailID">@itemDue.AddDays(7).ToString("dd/MM/yyyy")</strong>
+                                                                    </div>
+                                                                    <div>
+                                                                        <label class="form-label fw-semibold small">Lý do gia hạn (tùy chọn)</label>
+                                                                        <input type="text" name="reason" maxlength="500" class="form-control" placeholder="Ví dụ: Hỗ trợ độc giả ôn thi..." />
+                                                                    </div>
+                                                                </div>
+                                                                <div class="modal-footer border-0">
+                                                                    <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Hủy</button>
+                                                                    <button type="submit" class="btn btn-warning text-dark rounded-pill px-4 fw-semibold">
+                                                                        <i class="bi bi-check-lg me-1"></i> Xác nhận gia hạn
+                                                                    </button>
+                                                                </div>
+                                                            </form>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            }
 
                                             <!-- Modal hoàn kho cuốn này -->
                                             <div class="modal fade" id="returnSingleModal-@item.DetailID" tabindex="-1" aria-hidden="true">
@@ -321,4 +427,160 @@
             </div>
         </div>
     </div>
+    <!-- 3. LỊCH SỬ GIA HẠN PHIẾU MƯỢN (tblBorrowExtension) -->
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden mb-4">
+        <div class="card-header bg-white py-3 px-4 border-0 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <h5 class="fw-bold mb-0 text-dark">
+                <i class="bi bi-clock-history text-primary me-2"></i> Lịch Sử Gia Hạn Phiếu Mượn (@extHistory.Count lần)
+            </h5>
+            <div class="d-flex gap-2 small">
+                <span class="badge bg-light text-secondary border px-2 py-1">Online: <strong>@onlineExtCount/1</strong></span>
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">Admin: <strong>@adminExtCount lần</strong></span>
+            </div>
+        </div>
+        <div class="card-body p-0">
+            @if (extHistory.Count == 0)
+            {
+                <div class="text-center py-4 text-muted small">
+                    Chưa có lượt gia hạn nào được ghi nhận cho phiếu mượn này.
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0" style="font-size: 13px;">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-4">Loại</th>
+                                <th>Phạm vi / Sách</th>
+                                <th class="text-center">Hạn cũ → Hạn mới</th>
+                                <th class="text-center">Số ngày</th>
+                                <th>Người thực hiện</th>
+                                <th>Lý do</th>
+                                <th class="text-center pe-4">Thời gian</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var ext in extHistory)
+                            {
+                                string scopeText = "Toàn bộ phiếu";
+                                if (ext.BookID.HasValue && books.TryGetValue(ext.BookID.Value, out var extBook))
+                                {
+                                    scopeText = $"[{extBook.Code}] {extBook.Title}";
+                                }
+                                <tr>
+                                    <td class="ps-4">
+                                        @if (ext.ExtensionType == "Admin")
+                                        {
+                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2 py-1">Admin</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill px-2 py-1">Online</span>
+                                        }
+                                    </td>
+                                    <td>@scopeText</td>
+                                    <td class="text-center">
+                                        <span class="text-muted">@ext.OldDueDate.ToString("dd/MM/yyyy")</span>
+                                        <i class="bi bi-arrow-right mx-1 text-primary"></i>
+                                        <strong class="text-success">@ext.NewDueDate.ToString("dd/MM/yyyy")</strong>
+                                    </td>
+                                    <td class="text-center fw-bold">+@ext.DaysAdded ngày</td>
+                                    <td>@(ext.PerformedByName ?? "---")</td>
+                                    <td class="text-secondary">@(string.IsNullOrWhiteSpace(ext.Reason) ? "---" : ext.Reason)</td>
+                                    <td class="text-center text-muted pe-4">@ext.CreatedDate.ToString("dd/MM/yyyy HH:mm")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    @if (canExtendTicket)
+    {
+        <!-- Modal gia hạn toàn bộ phiếu mượn -->
+        <div class="modal fade" id="extendTicketModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg rounded-4">
+                    <div class="modal-header bg-warning text-dark">
+                        <h5 class="modal-title fw-bold">
+                            <i class="bi bi-calendar-plus me-2"></i> Xác Nhận Gia Hạn Phiếu Mượn
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <form method="post" asp-area="Admin" asp-controller="Borrow" asp-action="ExtendTicket">
+                        <input type="hidden" name="ticketId" value="@Model.TicketID" />
+                        <div class="modal-body text-start p-4">
+                            <div class="p-3 bg-light rounded-3 mb-3 border small">
+                                <div class="mb-1"><strong>Mã phiếu mượn:</strong> @Model.Code</div>
+                                <div class="mb-1"><strong>Độc giả:</strong> @(user?.FullName ?? user?.UserName ?? "Bạn đọc #" + Model.UserID)</div>
+                                <div class="mb-1"><strong>Lượt gia hạn Online:</strong> @onlineExtCount/1 lần <span class="text-muted">(Admin vẫn được gia hạn thủ công)</span></div>
+                                <div><strong>Sách đang mượn (@unreturnedDetails.Count cuốn):</strong></div>
+                                <ul class="mb-0 mt-1 ps-3">
+                                    @foreach (var d in unreturnedDetails)
+                                    {
+                                        var b = books.ContainsKey(d.BookID) ? books[d.BookID] : null;
+                                        <li>[@(b?.Code ?? $"MS{d.BookID:D4}")] @(b?.Title ?? "Sách #" + d.BookID) (Hạn: @((d.DueDate ?? Model.DueDate).ToString("dd/MM/yyyy")))</li>
+                                    }
+                                </ul>
+                            </div>
+
+                            <div class="row g-3 mb-3">
+                                <div class="col-6">
+                                    <label class="form-label fw-semibold small">Hạn trả hiện tại</label>
+                                    <input type="text" class="form-control bg-light" value="@effectiveTicketDue.ToString("dd/MM/yyyy")" readonly />
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label fw-semibold small">Số ngày muốn gia hạn</label>
+                                    <select name="days" class="form-select ext-days-select" data-base-date="@effectiveTicketDue.ToString("yyyy-MM-dd")" data-preview-target="#ticketExtPreview">
+                                        <option value="7" selected>7 ngày (mặc định)</option>
+                                        <option value="14">14 ngày</option>
+                                        <option value="30">30 ngày</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="alert alert-info py-2 px-3 small rounded-3 mb-3">
+                                <i class="bi bi-calendar-check me-1"></i> Hạn trả mới dự kiến: <strong id="ticketExtPreview">@effectiveTicketDue.AddDays(7).ToString("dd/MM/yyyy")</strong>
+                            </div>
+
+                            <div>
+                                <label class="form-label fw-semibold small">Lý do gia hạn (tùy chọn)</label>
+                                <textarea name="reason" rows="2" maxlength="500" class="form-control" placeholder="Ví dụ: Độc giả đã hết lượt gia hạn online, cần thêm thời gian nghiên cứu..."></textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer border-0">
+                            <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Hủy</button>
+                            <button type="submit" class="btn btn-warning text-dark rounded-pill px-4 fw-semibold">
+                                <i class="bi bi-check-lg me-1"></i> Xác nhận gia hạn
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    }
 </main>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.ext-days-select').forEach(function (sel) {
+        sel.addEventListener('change', function () {
+            const base = sel.getAttribute('data-base-date');
+            const targetSelector = sel.getAttribute('data-preview-target');
+            const target = targetSelector ? document.querySelector(targetSelector) : null;
+            if (!base || !target) return;
+
+            const parts = base.split('-').map(Number);
+            const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+            dt.setDate(dt.getDate() + (parseInt(sel.value, 10) || 7));
+            const dd = String(dt.getDate()).padStart(2, '0');
+            const mm = String(dt.getMonth() + 1).padStart(2, '0');
+            const yyyy = dt.getFullYear();
+            target.textContent = dd + '/' + mm + '/' + yyyy;
+        });
+    });
+});
+</script>

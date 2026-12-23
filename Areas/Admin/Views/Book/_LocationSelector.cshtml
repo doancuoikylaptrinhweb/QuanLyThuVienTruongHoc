@@ -1,0 +1,178 @@
+@model LibraryManagement.Models.tblBook
+@{
+    var floors = ViewBag.FloorOptions as List<string> ?? new List<string> { "Tầng 1", "Tầng 2", "Tầng 3" };
+    string shelvesJson = ViewBag.ShelvesByFloorJson as string ?? "{}";
+    string selectedFloor = ViewBag.SelectedFloor as string ?? "";
+    string selectedShelf = ViewBag.SelectedShelf as string ?? "";
+}
+
+<div class="border rounded-4 p-3 mb-3 bg-light-subtle" id="bookLocationSection">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+        <label class="form-label fw-bold mb-0 text-dark">
+            <i class="bi bi-geo-alt-fill text-danger me-1"></i> Vị trí lưu trữ sách
+        </label>
+        <span class="badge bg-white text-secondary border px-3 py-2" id="locationPreviewBadge" style="font-size: 12.5px;">
+            <i class="bi bi-pin-map text-primary me-1"></i>
+            <span id="locationPreviewText">Chưa cập nhật vị trí</span>
+        </span>
+    </div>
+
+    <input type="hidden" name="Floor" id="hiddenFloor" value="@selectedFloor" />
+    <input type="hidden" name="ShelfCode" id="hiddenShelfCode" value="@selectedShelf" />
+
+    <div class="row g-3">
+        <div class="col-md-6">
+            <label class="form-label fw-semibold small text-secondary mb-1">Tầng</label>
+            <select class="form-select" id="floorSelect">
+                <option value="">-- Chọn tầng --</option>
+                @foreach (var f in floors)
+                {
+                    if (string.Equals(f, selectedFloor, StringComparison.OrdinalIgnoreCase))
+                    {
+                        <option value="@f" selected>@f</option>
+                    }
+                    else
+                    {
+                        <option value="@f">@f</option>
+                    }
+                }
+                <option value="__NEW__">+ Thêm tầng mới...</option>
+            </select>
+            <input type="text" class="form-control mt-2 d-none" id="customFloorInput" maxlength="50"
+                   placeholder="Ví dụ: Tầng 4" />
+            <span class="text-danger small" asp-validation-for="Floor"></span>
+        </div>
+
+        <div class="col-md-6">
+            <label class="form-label fw-semibold small text-secondary mb-1">Kệ sách</label>
+            <select class="form-select" id="shelfSelect">
+                <option value="">-- Chọn kệ --</option>
+                <option value="__NEW__">+ Nhập mã kệ mới...</option>
+            </select>
+            <input type="text" class="form-control mt-2 d-none" id="customShelfInput" maxlength="30"
+                   placeholder="Ví dụ: C4, D2..." />
+            <span class="text-danger small" asp-validation-for="ShelfCode"></span>
+        </div>
+    </div>
+    <small class="text-muted d-block mt-2">
+        Chọn tầng để lọc danh sách kệ tương ứng, hoặc chọn <em>"+ Thêm tầng mới..."</em> / <em>"+ Nhập mã kệ mới..."</em> để mở rộng vị trí thực tế.
+    </small>
+</div>
+
+<script>
+(function () {
+    const shelvesByFloor = @Html.Raw(shelvesJson);
+    const floorSelect = document.getElementById('floorSelect');
+    const customFloorInput = document.getElementById('customFloorInput');
+    const shelfSelect = document.getElementById('shelfSelect');
+    const customShelfInput = document.getElementById('customShelfInput');
+    const hiddenFloor = document.getElementById('hiddenFloor');
+    const hiddenShelf = document.getElementById('hiddenShelfCode');
+    const previewText = document.getElementById('locationPreviewText');
+
+    function cleanShelf(val) {
+        let s = (val || '').trim();
+        if (s.toLowerCase().startsWith('kệ ')) s = s.substring(3).trim();
+        if (s.toLowerCase().startsWith('ke ')) s = s.substring(3).trim();
+        return s.toUpperCase();
+    }
+
+    function getCurrentFloor() {
+        return floorSelect.value === '__NEW__'
+            ? customFloorInput.value.trim()
+            : floorSelect.value.trim();
+    }
+
+    function getCurrentShelf() {
+        return shelfSelect.value === '__NEW__'
+            ? cleanShelf(customShelfInput.value)
+            : cleanShelf(shelfSelect.value);
+    }
+
+    function syncHiddenAndPreview() {
+        const fl = getCurrentFloor();
+        const sh = getCurrentShelf();
+        hiddenFloor.value = fl;
+        hiddenShelf.value = sh;
+
+        if (fl && sh) {
+            previewText.textContent = fl + ' - Kệ ' + sh;
+        } else if (fl) {
+            previewText.textContent = fl;
+        } else if (sh) {
+            previewText.textContent = 'Kệ ' + sh;
+        } else {
+            previewText.textContent = 'Chưa cập nhật vị trí';
+        }
+    }
+
+    function populateShelves(floorName, preferredShelf) {
+        const list = shelvesByFloor[floorName] || [];
+        shelfSelect.innerHTML = '';
+
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = floorName ? '-- Chọn kệ --' : '-- Chọn tầng trước --';
+        shelfSelect.appendChild(emptyOpt);
+
+        let found = false;
+        list.forEach(code => {
+            const opt = document.createElement('option');
+            opt.value = code;
+            opt.textContent = 'Kệ ' + code;
+            if (preferredShelf && code.toUpperCase() === preferredShelf.toUpperCase()) {
+                opt.selected = true;
+                found = true;
+            }
+            shelfSelect.appendChild(opt);
+        });
+
+        const newOpt = document.createElement('option');
+        newOpt.value = '__NEW__';
+        newOpt.textContent = '+ Nhập mã kệ mới...';
+        shelfSelect.appendChild(newOpt);
+
+        if (preferredShelf && !found) {
+            shelfSelect.value = '__NEW__';
+            customShelfInput.value = preferredShelf;
+            customShelfInput.classList.remove('d-none');
+        } else {
+            customShelfInput.classList.add('d-none');
+            if (!preferredShelf) customShelfInput.value = '';
+        }
+
+        syncHiddenAndPreview();
+    }
+
+    floorSelect.addEventListener('change', function () {
+        if (floorSelect.value === '__NEW__') {
+            customFloorInput.classList.remove('d-none');
+            customFloorInput.focus();
+            populateShelves('', '');
+        } else {
+            customFloorInput.classList.add('d-none');
+            customFloorInput.value = '';
+            populateShelves(floorSelect.value, '');
+        }
+    });
+
+    shelfSelect.addEventListener('change', function () {
+        if (shelfSelect.value === '__NEW__') {
+            customShelfInput.classList.remove('d-none');
+            customShelfInput.focus();
+        } else {
+            customShelfInput.classList.add('d-none');
+            customShelfInput.value = '';
+        }
+        syncHiddenAndPreview();
+    });
+
+    customFloorInput.addEventListener('input', syncHiddenAndPreview);
+    customShelfInput.addEventListener('input', syncHiddenAndPreview);
+
+    // Khởi tạo dữ liệu ban đầu (Create / Edit)
+    const initFloor = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(selectedFloor));
+    const initShelf = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(selectedShelf));
+    populateShelves(initFloor, initShelf);
+})();
+</script>

@@ -23,18 +23,21 @@ namespace LibraryManagement.Services
         public bool NeedsTicketSelection { get; init; }
         public string Message { get; init; } = string.Empty;
         public PendingExtensionRequest? Pending { get; init; }
+        public DateTime? OldDueDate { get; init; }
+        public DateTime? NewDueDate { get; init; }
     }
 
     /// <summary>
-    /// Dịch vụ xử lý gia hạn phiếu mượn theo đúng quy định của Thư viện Số:
-    /// - Chỉ gia hạn trực tuyến tối đa 1 lần / phiếu, thêm tối đa 7 ngày.
-    /// - Chỉ áp dụng cho phiếu đang ở trạng thái "Đang mượn" hoặc "Trả một phần", chưa quá hạn và còn sách chưa trả.
-    /// - Luôn kiểm tra quyền sở hữu UserID từ ClaimsPrincipal và yêu cầu xác nhận trước khi cập nhật SQL Server.
+    /// Dịch vụ quản lý gia hạn phiếu mượn thống nhất:
+    /// - Online (Độc giả / Chatbot): tối đa 1 lần / phiếu, thêm 1–7 ngày.
+    /// - Admin (Thủ công): cho phép gia hạn toàn bộ phiếu hoặc từng cuốn kể cả khi đã hết lượt Online 1/1;
+    ///   không reset lượt Online, lưu lịch sử đầy đủ vào tblBorrowExtension và gửi thông báo cho độc giả.
     /// </summary>
     public class BorrowExtensionService
     {
         public const int MaxExtensionsPerTicket = 1;
         public const int MaxExtensionDays = 7;
+        public const int MaxAdminExtensionDays = 30;
 
         private static readonly string[] ExtendableStatuses = { "Đang mượn", "Trả một phần" };
 
@@ -59,12 +62,24 @@ namespace LibraryManagement.Services
 
         public void CancelPendingExtension(int userId)
         {
-            if (userId > 0)
-            {
-                _cache.Remove(PendingCacheKey(userId));
-            }
+            if (userId > 0) _cache.Remove(PendingCacheKey(userId));
         }
 
+        public async Task<int> GetOnlineExtensionCountAsync(tblBorrowTicket ticket, CancellationToken ct = default)
+        {
+            int tableCount = await _db.BorrowExtensions.AsNoTracking()
+                .CountAsync(e => e.TicketID == ticket.TicketID && e.ExtensionType == "Online", ct);
+
+            if (tableCount > 0) return tableCount;
+
+            // Tương thích ngược với các bản ghi gia hạn Online cũ lưu trong Note
+            bool hasLegacyOnlineMarker = (ticket.Note ?? string.Empty).Contains("[Gia hạn", StringComparison.OrdinalIgnoreCase);
+            return hasLegacyOnlineMarker ? 1 : 0;
+        }
+
+        // =====================================================================
+        // 1. LUỒNG ONLINE (ĐỘC GIẢ QUA CHATBOT)
+        // =====================================================================
         public async Task<ExtensionOperationResult> PrepareExtensionAsync(
             int userId,
             string? ticketCodeOrHint = null,
@@ -101,7 +116,6 @@ namespace LibraryManagement.Services
 
             tblBorrowTicket? targetTicket = null;
 
-            // 1. Nếu người dùng chỉ định mã phiếu (VD: PM0010) hoặc tên sách
             if (!string.IsNullOrWhiteSpace(ticketCodeOrHint))
             {
                 string hint = ticketCodeOrHint.Trim();
@@ -135,7 +149,6 @@ namespace LibraryManagement.Services
                 }
                 else
                 {
-                    // Thử tìm theo tên sách đang mượn của chính userId
                     var userTickets = await _db.BorrowTickets.AsNoTracking()
                         .Where(t => t.UserID == userId)
                         .OrderByDescending(t => t.TicketID)
@@ -166,7 +179,6 @@ namespace LibraryManagement.Services
                 }
             }
 
-            // 2. Nếu chưa xác định được phiếu cụ thể, kiểm tra danh sách phiếu đang mượn của userId
             if (targetTicket == null)
             {
                 var userTickets = await _db.BorrowTickets.AsNoTracking()
@@ -198,6 +210,12 @@ namespace LibraryManagement.Services
                         .Where(b => bIds.Contains(b.BookID))
                         .ToDictionaryAsync(b => b.BookID, b => b.Title ?? $"Sách #{b.BookID}", ct);
 
+                    var onlineCounts = await _db.BorrowExtensions.AsNoTracking()
+                        .Where(e => ids.Contains(e.TicketID) && e.ExtensionType == "Online")
+                        .GroupBy(e => e.TicketID)
+                        .Select(g => new { TicketID = g.Key, Count = g.Count() })
+                        .ToDictionaryAsync(x => x.TicketID, x => x.Count, ct);
+
                     var lines = new List<string>
                     {
                         $"Bạn hiện có **{activeTickets.Count} phiếu mượn** đang hoạt động. Vui lòng cho biết chính xác **mã phiếu** bạn muốn gia hạn thêm **{days} ngày**:"
@@ -205,11 +223,14 @@ namespace LibraryManagement.Services
 
                     foreach (var t in activeTickets)
                     {
-                        var titles = details.Where(d => d.TicketID == t.TicketID)
-                            .Select(d => books.TryGetValue(d.BookID, out var bn) ? bn : $"Sách #{d.BookID}");
-                        bool alreadyExt = (t.Note ?? string.Empty).Contains("[Gia hạn", StringComparison.OrdinalIgnoreCase);
-                        string noteTag = alreadyExt ? " *(đã gia hạn 1/1 lần)*" : "";
-                        lines.Add($"- Phiếu **`{t.Code}`** | Hạn trả: **{t.DueDate:dd/MM/yyyy}** | Trạng thái: {t.Status}{noteTag} | Sách: {string.Join(", ", titles)}");
+                        var tDetails = details.Where(d => d.TicketID == t.TicketID).ToList();
+                        var titles = tDetails.Select(d => books.TryGetValue(d.BookID, out var bn) ? bn : $"Sách #{d.BookID}");
+                        DateTime latestDue = tDetails.Count > 0 ? tDetails.Max(d => d.DueDate ?? t.DueDate) : t.DueDate;
+                        int usedOnline = onlineCounts.GetValueOrDefault(t.TicketID, 0);
+                        if (usedOnline == 0 && (t.Note ?? string.Empty).Contains("[Gia hạn", StringComparison.OrdinalIgnoreCase))
+                            usedOnline = 1;
+                        string noteTag = usedOnline >= MaxExtensionsPerTicket ? " *(đã gia hạn 1/1 lần)*" : "";
+                        lines.Add($"- Phiếu **`{t.Code}`** | Hạn trả: **{latestDue:dd/MM/yyyy}** | Trạng thái: {t.Status}{noteTag} | Sách: {string.Join(", ", titles)}");
                     }
                     lines.Add("\nVí dụ bạn có thể nhắn: *\"Gia hạn phiếu PM0010 thêm 7 ngày\"*.");
 
@@ -224,18 +245,13 @@ namespace LibraryManagement.Services
                 targetTicket = activeTickets[0];
             }
 
-            // 3. Kiểm tra toàn bộ điều kiện nghiệp vụ gia hạn trên targetTicket
-            var validation = await ValidateTicketForExtensionAsync(targetTicket, ct);
+            var validation = await ValidateTicketForExtensionAsync(targetTicket, isAdmin: false, ct);
             if (!validation.IsValid)
             {
-                return new ExtensionOperationResult
-                {
-                    Success = false,
-                    Message = validation.Reason
-                };
+                return new ExtensionOperationResult { Success = false, Message = validation.Reason };
             }
 
-            DateTime oldDue = targetTicket.DueDate;
+            DateTime oldDue = validation.EffectiveTicketDueDate;
             DateTime newDue = oldDue.AddDays(days);
 
             var pending = new PendingExtensionRequest
@@ -251,19 +267,17 @@ namespace LibraryManagement.Services
 
             _cache.Set(PendingCacheKey(userId), pending, TimeSpan.FromMinutes(5));
 
-            string confirmMsg =
-                $"Yêu cầu gia hạn phiếu mượn **`{pending.TicketCode}`** đủ điều kiện thực hiện:\n" +
-                $"- **Sách chưa trả:** {string.Join(", ", pending.BookTitles)}\n" +
-                $"- **Hạn trả hiện tại:** {pending.OldDueDate:dd/MM/yyyy}\n" +
-                $"- **Hạn trả dự kiến mới (+{pending.Days} ngày):** **{pending.NewDueDate:dd/MM/yyyy}**\n\n" +
-                $"Bạn có chắc chắn muốn xác nhận gia hạn không? Vui lòng trả lời **\"Đồng ý\"** hoặc **\"Xác nhận\"** để hệ thống cập nhật, hoặc **\"Hủy\"** để bỏ qua.";
-
             return new ExtensionOperationResult
             {
                 Success = true,
                 NeedsConfirmation = true,
                 Pending = pending,
-                Message = confirmMsg
+                Message =
+                    $"Yêu cầu gia hạn phiếu mượn **`{pending.TicketCode}`** đủ điều kiện thực hiện:\n" +
+                    $"- **Sách chưa trả:** {string.Join(", ", pending.BookTitles)}\n" +
+                    $"- **Hạn trả hiện tại:** {pending.OldDueDate:dd/MM/yyyy}\n" +
+                    $"- **Hạn trả dự kiến mới (+{pending.Days} ngày):** **{pending.NewDueDate:dd/MM/yyyy}**\n\n" +
+                    $"Bạn có chắc chắn muốn xác nhận gia hạn không? Vui lòng trả lời **\"Đồng ý\"** hoặc **\"Xác nhận\"** để hệ thống cập nhật, hoặc **\"Hủy\"** để bỏ qua."
             };
         }
 
@@ -300,7 +314,6 @@ namespace LibraryManagement.Services
                 };
             }
 
-            // Tiêu thụ token xác nhận ngay để chống nhấn xác nhận 2 lần liên tiếp
             _cache.Remove(PendingCacheKey(userId));
 
             await using var tx = await _db.Database.BeginTransactionAsync(ct);
@@ -319,36 +332,58 @@ namespace LibraryManagement.Services
                     };
                 }
 
-                var recheck = await ValidateTicketForExtensionAsync(ticket, ct);
+                var recheck = await ValidateTicketForExtensionAsync(ticket, isAdmin: false, ct);
                 if (!recheck.IsValid)
                 {
                     await tx.RollbackAsync(ct);
-                    return new ExtensionOperationResult
-                    {
-                        Success = false,
-                        Message = recheck.Reason
-                    };
+                    return new ExtensionOperationResult { Success = false, Message = recheck.Reason };
                 }
 
-                DateTime oldDue = ticket.DueDate;
+                DateTime oldDue = recheck.EffectiveTicketDueDate;
                 DateTime newDue = oldDue.AddDays(pending.Days);
-                string auditEntry = $"[Gia hạn +{pending.Days} ngày | {DateTime.Now:dd/MM/yyyy HH:mm} | {oldDue:dd/MM/yyyy} -> {newDue:dd/MM/yyyy}]";
 
                 ticket.DueDate = newDue;
+                var unreturned = await _db.BorrowDetails
+                    .Where(d => d.TicketID == ticket.TicketID && !d.IsReturned)
+                    .ToListAsync(ct);
+                foreach (var d in unreturned)
+                {
+                    d.DueDate = (d.DueDate ?? oldDue).AddDays(pending.Days);
+                }
+
+                string auditEntry = $"[Gia hạn +{pending.Days} ngày | {DateTime.Now:dd/MM/yyyy HH:mm} | {oldDue:dd/MM/yyyy} -> {newDue:dd/MM/yyyy}]";
                 ticket.Note = string.IsNullOrWhiteSpace(ticket.Note)
                     ? auditEntry
                     : $"{ticket.Note.Trim()} | {auditEntry}";
+
+                var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserID == userId, ct);
+                _db.BorrowExtensions.Add(new tblBorrowExtension
+                {
+                    TicketID = ticket.TicketID,
+                    DetailID = null,
+                    BookID = null,
+                    ExtensionType = "Online",
+                    OldDueDate = oldDue,
+                    NewDueDate = newDue,
+                    DaysAdded = pending.Days,
+                    PerformedByUserID = userId,
+                    PerformedByName = user?.FullName ?? user?.UserName ?? $"Độc giả #{userId}",
+                    Reason = "Gia hạn trực tuyến qua Chatbot AI",
+                    CreatedDate = DateTime.Now
+                });
 
                 await _db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
 
                 _log.LogInformation(
-                    "BorrowExtensionService: Đã gia hạn thành công Ticket={Code} UserID={UserId} (+{Days}d: {OldDue:yyyy-MM-dd} -> {NewDue:yyyy-MM-dd})",
+                    "BorrowExtensionService[Online]: Ticket={Code} UserID={UserId} (+{Days}d: {OldDue:yyyy-MM-dd} -> {NewDue:yyyy-MM-dd})",
                     ticket.Code, userId, pending.Days, oldDue, newDue);
 
                 return new ExtensionOperationResult
                 {
                     Success = true,
+                    OldDueDate = oldDue,
+                    NewDueDate = newDue,
                     Message =
                         $"Gia hạn phiếu mượn thành công!\n" +
                         $"- **Mã phiếu mượn:** `{ticket.Code}`\n" +
@@ -361,38 +396,344 @@ namespace LibraryManagement.Services
             catch (Exception ex)
             {
                 await tx.RollbackAsync(ct);
-                _log.LogError(ex, "BorrowExtensionService: Lỗi giao dịch khi gia hạn phiếu {Code} cho UserID={UserId}", pending.TicketCode, userId);
+                _log.LogError(ex, "BorrowExtensionService[Online]: Lỗi khi gia hạn phiếu {Code}", pending.TicketCode);
                 throw;
             }
         }
 
-        private async Task<(bool IsValid, string Reason, List<string> BookTitles)> ValidateTicketForExtensionAsync(
-            tblBorrowTicket ticket,
-            CancellationToken ct)
+        // =====================================================================
+        // 2. LUỒNG THỦ CÔNG (ADMIN / THỦ THƯ)
+        // =====================================================================
+        public async Task<ExtensionOperationResult> AdminExtendTicketAsync(
+            int ticketId,
+            int days,
+            string? reason,
+            int adminUserId,
+            string adminName,
+            CancellationToken ct = default)
+        {
+            if (days < 1 || days > MaxAdminExtensionDays)
+            {
+                return new ExtensionOperationResult
+                {
+                    Success = false,
+                    Message = $"Số ngày gia hạn thủ công phải từ 1 đến {MaxAdminExtensionDays} ngày."
+                };
+            }
+
+            string dedupKey = $"admin_ext_t_{ticketId}_{days}";
+            if (_cache.TryGetValue(dedupKey, out bool _))
+            {
+                return new ExtensionOperationResult
+                {
+                    Success = false,
+                    Message = "Yêu cầu gia hạn cho phiếu này vừa được xử lý. Vui lòng đợi vài giây trước khi thao tác lại."
+                };
+            }
+            _cache.Set(dedupKey, true, TimeSpan.FromSeconds(5));
+
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            try
+            {
+                var ticket = await _db.BorrowTickets.FirstOrDefaultAsync(t => t.TicketID == ticketId, ct);
+                if (ticket == null)
+                {
+                    await tx.RollbackAsync(ct);
+                    return new ExtensionOperationResult { Success = false, Message = "Không tìm thấy phiếu mượn yêu cầu." };
+                }
+
+                var check = await ValidateTicketForExtensionAsync(ticket, isAdmin: true, ct);
+                if (!check.IsValid)
+                {
+                    await tx.RollbackAsync(ct);
+                    return new ExtensionOperationResult { Success = false, Message = check.Reason };
+                }
+
+                var unreturned = await _db.BorrowDetails
+                    .Where(d => d.TicketID == ticket.TicketID && !d.IsReturned)
+                    .ToListAsync(ct);
+
+                DateTime oldDue = check.EffectiveTicketDueDate;
+                DateTime newDue = oldDue.AddDays(days);
+
+                ticket.DueDate = newDue;
+                foreach (var d in unreturned)
+                {
+                    DateTime itemOld = d.DueDate ?? oldDue;
+                    d.DueDate = itemOld.AddDays(days);
+                }
+
+                string cleanReason = string.IsNullOrWhiteSpace(reason)
+                    ? "Admin hỗ trợ gia hạn thủ công"
+                    : reason.Trim();
+                if (cleanReason.Length > 500) cleanReason = cleanReason[..500];
+
+                _db.BorrowExtensions.Add(new tblBorrowExtension
+                {
+                    TicketID = ticket.TicketID,
+                    DetailID = null,
+                    BookID = null,
+                    ExtensionType = "Admin",
+                    OldDueDate = oldDue,
+                    NewDueDate = newDue,
+                    DaysAdded = days,
+                    PerformedByUserID = adminUserId > 0 ? adminUserId : null,
+                    PerformedByName = adminName,
+                    Reason = cleanReason,
+                    CreatedDate = DateTime.Now
+                });
+
+                string bookListStr = string.Join(", ", check.BookTitles);
+                _db.ReaderNotifications.Add(new tblReaderNotification
+                {
+                    UserID = ticket.UserID,
+                    TicketID = ticket.TicketID,
+                    TicketCode = ticket.Code,
+                    BookTitles = bookListStr.Length > 1000 ? bookListStr[..1000] : bookListStr,
+                    OverdueDays = 0,
+                    DueDate = newDue,
+                    SeverityLevel = "Thông báo",
+                    Title = $"Gia hạn phiếu mượn {ticket.Code} thành công",
+                    Message = $"Phiếu mượn {ticket.Code} của bạn đã được quản trị viên gia hạn thành công.\n" +
+                              $"Sách: {bookListStr}\n" +
+                              $"Hạn trả cũ: {oldDue:dd/MM/yyyy}\n" +
+                              $"Hạn trả mới: {newDue:dd/MM/yyyy}\n" +
+                              $"Số ngày gia hạn: {days} ngày.",
+                    IsRead = false,
+                    CreatedDate = DateTime.Now,
+                    CreatedBy = adminName
+                });
+
+                await _db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+
+                _log.LogInformation(
+                    "BorrowExtensionService[Admin]: Ticket={Code} Admin={Admin} (+{Days}d: {OldDue:yyyy-MM-dd} -> {NewDue:yyyy-MM-dd})",
+                    ticket.Code, adminName, days, oldDue, newDue);
+
+                return new ExtensionOperationResult
+                {
+                    Success = true,
+                    OldDueDate = oldDue,
+                    NewDueDate = newDue,
+                    Message = $"Đã gia hạn thủ công phiếu [{ticket.Code}] thêm {days} ngày! Hạn trả: {oldDue:dd/MM/yyyy} → {newDue:dd/MM/yyyy}."
+                };
+            }
+            catch (Exception ex)
+            {
+                await tx.RollbackAsync(ct);
+                _log.LogError(ex, "BorrowExtensionService[Admin]: Lỗi gia hạn phiếu TicketID={TicketId}", ticketId);
+                throw;
+            }
+        }
+
+        public async Task<ExtensionOperationResult> AdminExtendBookItemAsync(
+            int detailId,
+            int days,
+            string? reason,
+            int adminUserId,
+            string adminName,
+            CancellationToken ct = default)
+        {
+            if (days < 1 || days > MaxAdminExtensionDays)
+            {
+                return new ExtensionOperationResult
+                {
+                    Success = false,
+                    Message = $"Số ngày gia hạn thủ công phải từ 1 đến {MaxAdminExtensionDays} ngày."
+                };
+            }
+
+            string dedupKey = $"admin_ext_d_{detailId}_{days}";
+            if (_cache.TryGetValue(dedupKey, out bool _))
+            {
+                return new ExtensionOperationResult
+                {
+                    Success = false,
+                    Message = "Yêu cầu gia hạn cho cuốn sách này vừa được xử lý. Vui lòng đợi vài giây trước khi thao tác lại."
+                };
+            }
+            _cache.Set(dedupKey, true, TimeSpan.FromSeconds(5));
+
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            try
+            {
+                var detail = await _db.BorrowDetails.FirstOrDefaultAsync(d => d.DetailID == detailId, ct);
+                if (detail == null)
+                {
+                    await tx.RollbackAsync(ct);
+                    return new ExtensionOperationResult { Success = false, Message = "Không tìm thấy chi tiết cuốn sách trong phiếu mượn." };
+                }
+
+                if (detail.IsReturned)
+                {
+                    await tx.RollbackAsync(ct);
+                    return new ExtensionOperationResult { Success = false, Message = "Cuốn sách này đã được hoàn trả nên không thể gia hạn." };
+                }
+
+                var ticket = await _db.BorrowTickets.FirstOrDefaultAsync(t => t.TicketID == detail.TicketID, ct);
+                if (ticket == null)
+                {
+                    await tx.RollbackAsync(ct);
+                    return new ExtensionOperationResult { Success = false, Message = "Không tìm thấy phiếu mượn chứa cuốn sách này." };
+                }
+
+                if (ticket.Status == null || !ExtendableStatuses.Contains(ticket.Status))
+                {
+                    await tx.RollbackAsync(ct);
+                    return new ExtensionOperationResult
+                    {
+                        Success = false,
+                        Message = $"Phiếu [{ticket.Code}] đang ở trạng thái '{ticket.Status}' nên không thể gia hạn."
+                    };
+                }
+
+                DateTime oldDue = detail.DueDate ?? ticket.DueDate;
+                if (oldDue.Date < DateTime.Today)
+                {
+                    int overdueDays = (DateTime.Today - oldDue.Date).Days;
+                    await tx.RollbackAsync(ct);
+                    return new ExtensionOperationResult
+                    {
+                        Success = false,
+                        Message = $"Cuốn sách đã quá hạn {overdueDays} ngày (Hạn trả: {oldDue:dd/MM/yyyy}). Vui lòng xử lý tình trạng quá hạn trước khi gia hạn."
+                    };
+                }
+
+                var book = await _db.Books.AsNoTracking().FirstOrDefaultAsync(b => b.BookID == detail.BookID, ct);
+                if (book != null && book.IsActive != true)
+                {
+                    await tx.RollbackAsync(ct);
+                    return new ExtensionOperationResult
+                    {
+                        Success = false,
+                        Message = $"Sách [{book.Code}] {book.Title} đã ngừng lưu hành nên không thể gia hạn."
+                    };
+                }
+
+                if (book != null && book.AvailableQuantity <= 0)
+                {
+                    bool hasOtherPending = await (
+                        from d in _db.BorrowDetails.AsNoTracking()
+                        join t in _db.BorrowTickets.AsNoTracking() on d.TicketID equals t.TicketID
+                        where d.BookID == book.BookID && !d.IsReturned && t.Status == "Pending" && t.UserID != ticket.UserID
+                        select d.DetailID
+                    ).AnyAsync(ct);
+
+                    if (hasOtherPending)
+                    {
+                        await tx.RollbackAsync(ct);
+                        return new ExtensionOperationResult
+                        {
+                            Success = false,
+                            Message = $"Sách [{book.Code}] {book.Title} hiện đã hết trên kệ và đang có bạn đọc khác chờ mượn nên không thể gia hạn."
+                        };
+                    }
+                }
+
+                DateTime newDue = oldDue.AddDays(days);
+                detail.DueDate = newDue;
+
+                // Nếu đây là cuốn duy nhất chưa trả thì đồng bộ luôn DueDate của phiếu
+                int unreturnedCount = await _db.BorrowDetails
+                    .CountAsync(d => d.TicketID == ticket.TicketID && !d.IsReturned, ct);
+                if (unreturnedCount == 1)
+                {
+                    ticket.DueDate = newDue;
+                }
+
+                string cleanReason = string.IsNullOrWhiteSpace(reason)
+                    ? "Admin hỗ trợ gia hạn thủ công"
+                    : reason.Trim();
+                if (cleanReason.Length > 500) cleanReason = cleanReason[..500];
+
+                string bookLabel = book != null ? $"[{book.Code}] {book.Title}" : $"Sách #{detail.BookID}";
+
+                _db.BorrowExtensions.Add(new tblBorrowExtension
+                {
+                    TicketID = ticket.TicketID,
+                    DetailID = detail.DetailID,
+                    BookID = detail.BookID,
+                    ExtensionType = "Admin",
+                    OldDueDate = oldDue,
+                    NewDueDate = newDue,
+                    DaysAdded = days,
+                    PerformedByUserID = adminUserId > 0 ? adminUserId : null,
+                    PerformedByName = adminName,
+                    Reason = cleanReason,
+                    CreatedDate = DateTime.Now
+                });
+
+                _db.ReaderNotifications.Add(new tblReaderNotification
+                {
+                    UserID = ticket.UserID,
+                    TicketID = ticket.TicketID,
+                    TicketCode = ticket.Code,
+                    BookTitles = bookLabel,
+                    OverdueDays = 0,
+                    DueDate = newDue,
+                    SeverityLevel = "Thông báo",
+                    Title = $"Gia hạn sách trong phiếu {ticket.Code} thành công",
+                    Message = $"Phiếu mượn {ticket.Code} của bạn đã được quản trị viên gia hạn thành công.\n" +
+                              $"Sách: {bookLabel}\n" +
+                              $"Hạn trả cũ: {oldDue:dd/MM/yyyy}\n" +
+                              $"Hạn trả mới: {newDue:dd/MM/yyyy}\n" +
+                              $"Số ngày gia hạn: {days} ngày.",
+                    IsRead = false,
+                    CreatedDate = DateTime.Now,
+                    CreatedBy = adminName
+                });
+
+                await _db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+
+                _log.LogInformation(
+                    "BorrowExtensionService[Admin]: Ticket={Code} DetailID={DetailId} Admin={Admin} (+{Days}d: {OldDue:yyyy-MM-dd} -> {NewDue:yyyy-MM-dd})",
+                    ticket.Code, detailId, adminName, days, oldDue, newDue);
+
+                return new ExtensionOperationResult
+                {
+                    Success = true,
+                    OldDueDate = oldDue,
+                    NewDueDate = newDue,
+                    Message = $"Đã gia hạn thủ công sách {bookLabel} trong phiếu [{ticket.Code}] thêm {days} ngày! Hạn trả: {oldDue:dd/MM/yyyy} → {newDue:dd/MM/yyyy}."
+                };
+            }
+            catch (Exception ex)
+            {
+                await tx.RollbackAsync(ct);
+                _log.LogError(ex, "BorrowExtensionService[Admin]: Lỗi gia hạn chi tiết DetailID={DetailId}", detailId);
+                throw;
+            }
+        }
+
+        // =====================================================================
+        // 3. KIỂM TRA ĐIỀU KIỆN DÙNG CHUNG
+        // =====================================================================
+        private async Task<(bool IsValid, string Reason, List<string> BookTitles, DateTime EffectiveTicketDueDate)>
+            ValidateTicketForExtensionAsync(tblBorrowTicket ticket, bool isAdmin, CancellationToken ct)
         {
             if (ticket.Status == null || !ExtendableStatuses.Contains(ticket.Status))
             {
                 string statusReason = ticket.Status switch
                 {
                     "Đã trả" => $"Phiếu **`{ticket.Code}`** đã được hoàn trả nên không thể gia hạn.",
-                    "Quá hạn" => $"Phiếu **`{ticket.Code}`** đang ở trạng thái **Quá hạn** nên không thể gia hạn trực tuyến. Vui lòng mang sách tới thư viện để hoàn trả.",
+                    "Quá hạn" => $"Phiếu **`{ticket.Code}`** đang ở trạng thái **Quá hạn** nên không thể gia hạn. Vui lòng xử lý tình trạng quá hạn trước.",
                     "Pending" => $"Phiếu **`{ticket.Code}`** đang chờ thủ thư duyệt, chưa bắt đầu tính hạn trả nên chưa cần gia hạn.",
                     "Chờ duyệt trả" => $"Phiếu **`{ticket.Code}`** đang chờ duyệt trả sách nên không thể gia hạn.",
                     "Từ chối" or "Đã hủy" => $"Phiếu **`{ticket.Code}`** đã ở trạng thái **{ticket.Status}** nên không thể gia hạn.",
                     _ => $"Phiếu **`{ticket.Code}`** đang ở trạng thái **{ticket.Status}** nên không đủ điều kiện gia hạn."
                 };
-                return (false, statusReason, new List<string>());
+                return (false, statusReason, new List<string>(), ticket.DueDate);
             }
 
-            if (ticket.DueDate.Date < DateTime.Today)
+            if (!isAdmin)
             {
-                int overdueDays = (DateTime.Today - ticket.DueDate.Date).Days;
-                return (false, $"Phiếu **`{ticket.Code}`** đã **quá hạn {overdueDays} ngày** (Hạn trả: {ticket.DueDate:dd/MM/yyyy}) nên không thể gia hạn trực tuyến. Vui lòng hoàn trả sách tại thư viện.", new List<string>());
-            }
-
-            if ((ticket.Note ?? string.Empty).Contains("[Gia hạn", StringComparison.OrdinalIgnoreCase))
-            {
-                return (false, $"Phiếu **`{ticket.Code}`** đã sử dụng hết giới hạn gia hạn trực tuyến (**{MaxExtensionsPerTicket}/{MaxExtensionsPerTicket} lần**).", new List<string>());
+                int onlineCount = await GetOnlineExtensionCountAsync(ticket, ct);
+                if (onlineCount >= MaxExtensionsPerTicket)
+                {
+                    return (false, $"Phiếu **`{ticket.Code}`** đã sử dụng hết giới hạn gia hạn trực tuyến (**{MaxExtensionsPerTicket}/{MaxExtensionsPerTicket} lần**).", new List<string>(), ticket.DueDate);
+                }
             }
 
             var unreturnedDetails = await _db.BorrowDetails.AsNoTracking()
@@ -401,7 +742,14 @@ namespace LibraryManagement.Services
 
             if (unreturnedDetails.Count == 0)
             {
-                return (false, $"Tất cả sách trong phiếu **`{ticket.Code}`** đã được trả nên không thể gia hạn.", new List<string>());
+                return (false, $"Tất cả sách trong phiếu **`{ticket.Code}`** đã được trả nên không thể gia hạn.", new List<string>(), ticket.DueDate);
+            }
+
+            DateTime effectiveDue = unreturnedDetails.Min(d => d.DueDate ?? ticket.DueDate);
+            if (effectiveDue.Date < DateTime.Today)
+            {
+                int overdueDays = (DateTime.Today - effectiveDue.Date).Days;
+                return (false, $"Phiếu **`{ticket.Code}`** có sách đã **quá hạn {overdueDays} ngày** (Hạn trả: {effectiveDue:dd/MM/yyyy}). Vui lòng xử lý tình trạng quá hạn trước khi gia hạn.", new List<string>(), effectiveDue);
             }
 
             var bookIds = unreturnedDetails.Select(d => d.BookID).Distinct().ToList();
@@ -409,12 +757,11 @@ namespace LibraryManagement.Services
                 .Where(b => bookIds.Contains(b.BookID))
                 .ToListAsync(ct);
 
-            // Kiểm tra sách ngừng lưu hành hoặc có người khác đang chờ duyệt khi hết tồn kho
             foreach (var book in books)
             {
                 if (book.IsActive != true)
                 {
-                    return (false, $"Sách **[{book.Code}] {book.Title}** trong phiếu `{ticket.Code}` đã ngừng lưu hành nên không thể gia hạn.", new List<string>());
+                    return (false, $"Sách **[{book.Code}] {book.Title}** trong phiếu `{ticket.Code}` đã ngừng lưu hành nên không thể gia hạn.", new List<string>(), effectiveDue);
                 }
 
                 if (book.AvailableQuantity <= 0)
@@ -428,7 +775,7 @@ namespace LibraryManagement.Services
 
                     if (hasOtherPending)
                     {
-                        return (false, $"Sách **[{book.Code}] {book.Title}** hiện đã hết bản trên kệ và đang có bạn đọc khác chờ mượn nên không thể gia hạn.", new List<string>());
+                        return (false, $"Sách **[{book.Code}] {book.Title}** hiện đã hết bản trên kệ và đang có bạn đọc khác chờ mượn nên không thể gia hạn.", new List<string>(), effectiveDue);
                     }
                 }
             }
@@ -441,7 +788,8 @@ namespace LibraryManagement.Services
                 })
                 .ToList();
 
-            return (true, string.Empty, titles);
+            DateTime maxDue = unreturnedDetails.Max(d => d.DueDate ?? ticket.DueDate);
+            return (true, string.Empty, titles, maxDue);
         }
     }
 }

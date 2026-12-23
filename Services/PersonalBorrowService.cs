@@ -137,7 +137,8 @@ namespace LibraryManagement.Services
                         continue;
                     }
 
-                    int diffDays = (ticket.DueDate.Date - today).Days;
+                    DateTime effectiveDueDate = detail.DueDate ?? ticket.DueDate;
+                    int diffDays = (effectiveDueDate.Date - today).Days;
                     bool isOverdue = !isPending && diffDays < 0;
 
                     var item = new BorrowedBookItem
@@ -148,7 +149,7 @@ namespace LibraryManagement.Services
                         BookCode = bookCode,
                         BookTitle = bookTitle,
                         BorrowDate = ticket.BorrowDate,
-                        DueDate = ticket.DueDate,
+                        DueDate = effectiveDueDate,
                         ReturnDate = detail.ReturnDate ?? ticket.ReturnDate,
                         TicketStatus = isPending ? "Chờ thủ thư duyệt" : status,
                         IsPending = isPending,

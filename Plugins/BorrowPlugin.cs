@@ -274,50 +274,48 @@ namespace LibraryManagement.Plugins
         }
 
         [KernelFunction("get_my_borrowing_tickets")]
-        [Description("CHỈ dùng để tra cứu danh sách các phiếu mượn của tài khoản đang đăng nhập. KHÔNG dùng khi người dùng yêu cầu gia hạn.")]
+        [Description("Tra cứu danh sách các phiếu mượn hiện tại của tài khoản đang đăng nhập (chỉ đọc).")]
         public async Task<string> GetMyBorrowingTicketsAsync(CancellationToken ct = default)
         {
             return await GetMyBorrowSummaryAsync(ct);
         }
 
         [KernelFunction("get_borrowing_details")]
-        [Description("Xem chi tiết từng cuốn sách và hạn trả trong các phiếu mượn của tài khoản đang đăng nhập.")]
+        [Description("Xem chi tiết từng cuốn sách và hạn trả hiện tại trong các phiếu mượn của tài khoản đang đăng nhập (chỉ đọc).")]
         public async Task<string> GetBorrowingDetailsAsync(CancellationToken ct = default)
         {
             return await CheckDueDateAsync(ct);
         }
 
-        [KernelFunction("request_borrow_extension")]
-        [Description("Kiểm tra điều kiện và chuẩn bị yêu cầu gia hạn phiếu mượn (1–7 ngày) cho tài khoản đang đăng nhập. CHỈ chuẩn bị và hỏi xác nhận, KHÔNG tự cập nhật database.")]
-        public async Task<string> RequestBorrowExtensionAsync(
-            [Description("Mã phiếu mượn (VD: PM0010) hoặc tên sách muốn gia hạn. Để trống nếu không nêu rõ.")] string? ticketCodeOrBookHint = null,
-            [Description("Số ngày muốn gia hạn thêm (từ 1 đến 7 ngày, mặc định 7).")] int days = BorrowExtensionService.MaxExtensionDays,
-            CancellationToken ct = default)
+        [KernelFunction("check_extension_quota")]
+        [Description("CHỈ ĐỌC số lượt gia hạn trực tuyến đã dùng / còn lại của từng phiếu đang mượn thuộc tài khoản đang đăng nhập. KHÔNG thực hiện gia hạn.")]
+        public async Task<string> CheckExtensionQuotaAsync(CancellationToken ct = default)
         {
-            var (status, userId, authError) = ResolveCurrentUser();
-            _log.LogInformation("Tool Borrow.request_borrow_extension: authStatus={Status}, userId={UserId}, hint='{Hint}', days={Days}",
-                status, userId, ticketCodeOrBookHint, days);
+            var (s, err) = await LoadCurrentUserSummaryAsync("check_extension_quota", ct);
+            if (err != null || s == null) return err!;
 
-            if (status != AuthResolveStatus.Ok) return authError!;
+            if (s.ActiveBooks.Count == 0)
+            {
+                return $"Tài khoản **{s.FullName}** hiện không có phiếu mượn nào đang hoạt động để kiểm tra lượt gia hạn.";
+            }
 
-            var res = await _extensionService.PrepareExtensionAsync(userId, ticketCodeOrBookHint, days, ct);
-            return res.Message;
-        }
+            var grouped = s.ActiveBooks.GroupBy(b => new { b.TicketId, b.TicketCode, b.TicketStatus }).ToList();
+            var sb = new StringBuilder();
+            sb.AppendLine($"Thông tin lượt gia hạn trực tuyến của tài khoản **{s.FullName}** ({s.UserCode}):");
+            foreach (var g in grouped)
+            {
+                var ticketEntity = s.RecentTickets.FirstOrDefault(t => t.TicketID == g.Key.TicketId)
+                                   ?? new LibraryManagement.Models.tblBorrowTicket { TicketID = g.Key.TicketId };
+                int usedOnline = await _extensionService.GetOnlineExtensionCountAsync(ticketEntity, ct);
+                int remaining = Math.Max(0, BorrowExtensionService.MaxExtensionsPerTicket - usedOnline);
+                DateTime latestDue = g.Max(x => x.DueDate);
+                string booksStr = string.Join(", ", g.Select(x => $"[{x.BookCode}] {x.BookTitle}"));
 
-        [KernelFunction("confirm_borrow_extension")]
-        [Description("Thực hiện cập nhật gia hạn phiếu mượn vào SQL Server SAU KHI người dùng đã đồng ý xác nhận.")]
-        public async Task<string> ConfirmBorrowExtensionAsync(
-            [Description("Mã phiếu mượn cần xác nhận (có thể để trống để xác nhận phiếu đang chờ).")] string? ticketCode = null,
-            CancellationToken ct = default)
-        {
-            var (status, userId, authError) = ResolveCurrentUser();
-            _log.LogInformation("Tool Borrow.confirm_borrow_extension: authStatus={Status}, userId={UserId}, ticket='{Ticket}'",
-                status, userId, ticketCode);
+                sb.AppendLine($"- Phiếu **`{g.Key.TicketCode}`** | Hạn trả hiện tại: **{latestDue:dd/MM/yyyy}** | Lượt gia hạn Online đã dùng: **{usedOnline}/{BorrowExtensionService.MaxExtensionsPerTicket}** (còn **{remaining} lượt**) | Sách: {booksStr}");
+            }
 
-            if (status != AuthResolveStatus.Ok) return authError!;
-
-            var res = await _extensionService.ConfirmExtensionAsync(userId, ticketCode, ct);
-            return res.Message;
+            sb.AppendLine("\n*Lưu ý: Trợ lý AI không thực hiện gia hạn trực tiếp qua hội thoại. Để gia hạn sách, bạn vui lòng liên hệ thủ thư hoặc thực hiện theo các chức năng trên hệ thống thư viện.*");
+            return sb.ToString();
         }
     }
 }
