@@ -223,7 +223,12 @@ namespace LibraryManagement.Areas.Admin.Controllers
 
             // QUY TẮC BẢO TOÀN DỮ LIỆU:
             // 1. Nếu đang có phiếu mượn chưa trả -> TUYỆT ĐỐI CHẶN XÓA
-            bool hasUnreturnedTickets = _context.BorrowTickets.Any(t => t.UserID == id && t.Status != "Đã trả");
+            // (Không tính phiếu "Đã trả", "Từ chối" hoặc "Đã hủy")
+            bool hasUnreturnedTickets = _context.BorrowTickets.Any(t =>
+                t.UserID == id
+                && t.Status != "Đã trả"
+                && t.Status != "Từ chối"
+                && t.Status != "Đã hủy");
             if (hasUnreturnedTickets)
             {
                 TempData["Error"] = $"Không thể xóa tài khoản '{user.UserName}' vì đang có sách mượn chưa hoàn kho! Vui lòng thu hồi sách trước.";

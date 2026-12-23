@@ -368,7 +368,17 @@
                 }
 
                 // QUY TẮC 1: Nếu sách đang có người mượn chưa trả -> TUYỆT ĐỐI CHẶN XÓA
-                int unreturnedCount = _context.BorrowDetails.Count(d => d.BookID == id && !d.IsReturned);
+                // (Không tính phiếu "Đã trả", "Từ chối" hoặc "Đã hủy")
+                int unreturnedCount = (
+                    from d in _context.BorrowDetails
+                    join t in _context.BorrowTickets on d.TicketID equals t.TicketID
+                    where d.BookID == id
+                          && !d.IsReturned
+                          && t.Status != "Đã trả"
+                          && t.Status != "Từ chối"
+                          && t.Status != "Đã hủy"
+                    select d.DetailID
+                ).Count();
                 if (unreturnedCount > 0)
                 {
                     TempData["Error"] = $"Không thể xóa sách [{book.Code}] vì đang có {unreturnedCount} cuốn đang được mượn chưa hoàn kho! Vui lòng thu hồi sách trước.";

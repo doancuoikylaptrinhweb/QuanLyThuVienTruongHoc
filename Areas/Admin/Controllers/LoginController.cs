@@ -42,22 +42,6 @@ namespace LibraryManagement.Areas.Admin.Controllers
                 (u.UserCode != null && u.UserCode.ToLower() == inputUserName.ToLower())
             );
 
-            // Tự động khởi tạo tài khoản Admin mặc định nếu lần đầu đăng nhập với admin / 123456
-            if (check == null && inputUserName.ToLower() == "admin" && inputPassword == "123456")
-            {
-                check = new tblUser
-                {
-                    UserName = "admin",
-                    FullName = "Nguyễn Quản Trị (Admin)",
-                    Email = "admin@thuvien.edu.vn",
-                    Password = PasswordSecurity.HashPassword(new tblUser(), "123456"),
-                    Role = "Admin",
-                    IsActive = true
-                };
-                _context.Users.Add(check);
-                _context.SaveChanges();
-            }
-
             // Kiểm tra mật khẩu bằng PasswordHasher (PBKDF2) hoặc tương thích ngược MD5
             bool isValidPassword = false;
             bool needRehash = false;
@@ -77,13 +61,6 @@ namespace LibraryManagement.Areas.Admin.Controllers
             {
                 Functions._Message = "Tài khoản này hiện đang bị khóa!";
                 return RedirectToAction("Index", "Login");
-            }
-
-            // Đảm bảo tài khoản admin luôn có quyền Admin
-            if (check.UserName != null && check.UserName.ToLower() == "admin" && check.Role != "Admin")
-            {
-                check.Role = "Admin";
-                _context.SaveChanges();
             }
 
             // Tự động nâng cấp chuỗi băm mật khẩu cũ sang PasswordHasher mới
@@ -121,12 +98,7 @@ namespace LibraryManagement.Areas.Admin.Controllers
                 authProperties
             );
 
-            // Cập nhật fallback để tương thích các chức năng cũ
             Functions._Message = string.Empty;
-            Functions._UserID = check.UserID;
-            Functions._UserName = check.FullName ?? check.UserName ?? "Admin";
-            Functions._Email = check.Email ?? "admin@thuvien.edu.vn";
-            Functions._Role = check.Role ?? "Admin";
 
             // Nếu là độc giả đăng nhập nhầm vào form admin, điều hướng ra trang chủ độc giả
             if (check.Role == "Reader")
