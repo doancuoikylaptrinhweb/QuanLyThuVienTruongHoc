@@ -7,8 +7,8 @@
     var currentAct = ViewContext.RouteData.Values["action"]?.ToString() ?? "Index";
 }
 
-<aside id="sidebar" class="sidebar bg-white border-end shadow-none d-flex flex-column justify-content-between" style="width: 260px; min-height: 100vh;">
-    <div>
+<aside id="sidebar" class="sidebar bg-white border-end shadow-none">
+    <div class="sidebar-scroll-area">
         <!-- Top Logo in Sidebar -->
         <div class="px-3 pt-3 pb-3 mb-2 border-bottom d-flex align-items-center gap-3">
             <div class="rounded-3 d-flex align-items-center justify-content-center text-white shadow-sm" style="width: 40px; height: 40px; background: #2563eb; font-size: 20px;">
@@ -146,12 +146,17 @@
     </div>
 
     <!-- Sidebar Bottom User Profile Card -->
-    <div class="px-3 py-3 border-top mt-auto bg-light">
+    <div class="sidebar-profile-footer px-3 py-3 border-top bg-light">
         <div class="d-flex align-items-center gap-2">
-            <div class="purple-avatar" style="width: 36px; height: 36px; font-size: 14px;">N</div>
+            @{
+                string adminDisplay = string.IsNullOrEmpty(Functions._UserName) ? "Nguyễn Quản Trị" : Functions._UserName;
+                string adminInitial = adminDisplay.Length > 0 ? adminDisplay.Substring(0, 1).ToUpper() : "A";
+                string adminRole = string.IsNullOrEmpty(Functions._Role) ? "Admin" : Functions._Role;
+            }
+            <div class="purple-avatar flex-shrink-0" style="width: 36px; height: 36px; font-size: 14px;">@adminInitial</div>
             <div class="overflow-hidden">
-                <div class="fw-bold text-dark text-truncate" style="font-size: 13px;">Nguyễn Quản Trị (Admin)</div>
-                <div class="text-muted small" style="font-size: 11px;">Admin</div>
+                <div class="fw-bold text-dark text-truncate" style="font-size: 13px;">@adminDisplay</div>
+                <div class="text-muted small text-truncate" style="font-size: 11px;">@adminRole</div>
             </div>
         </div>
     </div>

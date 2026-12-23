@@ -196,6 +196,12 @@
 
                                                 <!-- Hạn trả -->
                                                 <td class="text-center">
+                                                    @{
+                                                        var onlineExtMap = ViewBag.OnlineExtensionCounts as Dictionary<int, int>;
+                                                        var adminExtMap = ViewBag.AdminExtensionCounts as Dictionary<int, int>;
+                                                        int onlineExt = (onlineExtMap != null && onlineExtMap.TryGetValue(item.TicketID, out int oc)) ? oc : 0;
+                                                        int adminExt = (adminExtMap != null && adminExtMap.TryGetValue(item.TicketID, out int ac)) ? ac : 0;
+                                                    }
                                                     @if (isOverdue)
                                                     {
                                                         <span class="text-danger fw-bold" title="Phiếu đã quá hạn!">
@@ -205,6 +211,19 @@
                                                     else
                                                     {
                                                         <span>@item.DueDate.ToString("dd/MM/yyyy")</span>
+                                                    }
+                                                    @if (onlineExt > 0 || adminExt > 0)
+                                                    {
+                                                        <div class="d-flex justify-content-center gap-1 mt-1 flex-wrap">
+                                                            @if (onlineExt > 0)
+                                                            {
+                                                                <span class="badge bg-info-subtle text-info border border-info-subtle" style="font-size: 10px;">Online: @onlineExt/1</span>
+                                                            }
+                                                            @if (adminExt > 0)
+                                                            {
+                                                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 10px;">Admin: +@adminExt</span>
+                                                            }
+                                                        </div>
                                                     }
                                                 </td>
 

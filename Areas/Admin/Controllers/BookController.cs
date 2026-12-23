@@ -80,12 +80,95 @@
                 ViewBag.CategoryList = new SelectList(_context.Categories.Where(c => c.IsActive == true), "CategoryID", "CategoryName");
                 ViewBag.AuthorList = new SelectList(_context.Authors.Where(a => a.IsActive == true), "AuthorID", "AuthorName");
                 ViewBag.PublisherList = new SelectList(_context.Publishers.Where(p => p.IsActive == true), "PublisherID", "PublisherName");
+                PopulateLocationViewBags(null, null);
 
                 // Dự kiến mã sách
                 long nextId = (_context.Books.Max(b => (long?)b.BookID) ?? 0) + 1;
                 ViewBag.PreviewBookCode = $"MS{nextId:D4}";
 
                 return View();
+            }
+
+            private static string? NormalizeFloor(string? floor)
+            {
+                if (string.IsNullOrWhiteSpace(floor)) return null;
+                return floor.Trim();
+            }
+
+            private static string? NormalizeShelfCode(string? shelfCode)
+            {
+                if (string.IsNullOrWhiteSpace(shelfCode)) return null;
+                string cleaned = shelfCode.Trim();
+                if (cleaned.StartsWith("Kệ ", StringComparison.OrdinalIgnoreCase))
+                    cleaned = cleaned.Substring(3).Trim();
+                else if (cleaned.StartsWith("Ke ", StringComparison.OrdinalIgnoreCase))
+                    cleaned = cleaned.Substring(3).Trim();
+                return string.IsNullOrWhiteSpace(cleaned) ? null : cleaned.ToUpperInvariant();
+            }
+
+            private void PopulateLocationViewBags(string? selectedFloor, string? selectedShelf)
+            {
+                var defaultFloors = new[] { "Tầng 1", "Tầng 2", "Tầng 3" };
+                var defaultShelvesByFloor = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Tầng 1"] = new[] { "A1", "A2", "A3", "A4", "B1", "B2" },
+                    ["Tầng 2"] = new[] { "B1", "B2", "B3", "C1", "C2", "C3", "C4" },
+                    ["Tầng 3"] = new[] { "C1", "C2", "D1", "D2", "D3", "D4" }
+                };
+
+                var savedLocations = _context.Books
+                    .Where(b => b.Floor != null || b.ShelfCode != null)
+                    .Select(b => new { b.Floor, b.ShelfCode })
+                    .ToList();
+
+                var floorSet = new HashSet<string>(defaultFloors, StringComparer.OrdinalIgnoreCase);
+                foreach (var loc in savedLocations)
+                {
+                    if (!string.IsNullOrWhiteSpace(loc.Floor))
+                        floorSet.Add(loc.Floor.Trim());
+                }
+                if (!string.IsNullOrWhiteSpace(selectedFloor))
+                    floorSet.Add(selectedFloor.Trim());
+
+                var sortedFloors = floorSet
+                    .OrderBy(f =>
+                    {
+                        var digits = new string(f.Where(char.IsDigit).ToArray());
+                        return int.TryParse(digits, out int num) ? num : int.MaxValue;
+                    })
+                    .ThenBy(f => f, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                var shelvesMap = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var fl in sortedFloors)
+                {
+                    var shelfSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (defaultShelvesByFloor.TryGetValue(fl, out var defaults))
+                    {
+                        foreach (var s in defaults) shelfSet.Add(s);
+                    }
+                    foreach (var loc in savedLocations)
+                    {
+                        if (string.Equals(loc.Floor?.Trim(), fl, StringComparison.OrdinalIgnoreCase) &&
+                            !string.IsNullOrWhiteSpace(loc.ShelfCode))
+                        {
+                            var normalized = NormalizeShelfCode(loc.ShelfCode);
+                            if (normalized != null) shelfSet.Add(normalized);
+                        }
+                    }
+                    if (string.Equals(selectedFloor?.Trim(), fl, StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrWhiteSpace(selectedShelf))
+                    {
+                        var normalized = NormalizeShelfCode(selectedShelf);
+                        if (normalized != null) shelfSet.Add(normalized);
+                    }
+                    shelvesMap[fl] = shelfSet.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList();
+                }
+
+                ViewBag.FloorOptions = sortedFloors;
+                ViewBag.ShelvesByFloorJson = System.Text.Json.JsonSerializer.Serialize(shelvesMap);
+                ViewBag.SelectedFloor = NormalizeFloor(selectedFloor) ?? "";
+                ViewBag.SelectedShelf = NormalizeShelfCode(selectedShelf) ?? "";
             }
 
             // 2. THÊM MỚI SÁCH (POST) - KIỂM TRA KHÓA NGOẠI & KHỞI TẠO TỒN KHO
@@ -114,6 +197,18 @@
                     ModelState.AddModelError("Quantity", "Số lượng nhập kho không thể là số âm!");
                 }
 
+                book.Floor = NormalizeFloor(book.Floor);
+                book.ShelfCode = NormalizeShelfCode(book.ShelfCode);
+
+                if (book.Floor != null && book.Floor.Length > 50)
+                {
+                    ModelState.AddModelError("Floor", "Tên tầng không được vượt quá 50 ký tự!");
+                }
+                if (book.ShelfCode != null && book.ShelfCode.Length > 30)
+                {
+                    ModelState.AddModelError("ShelfCode", "Mã kệ không được vượt quá 30 ký tự!");
+                }
+
                 if (ModelState.IsValid)
                 {
                     book.CreatedDate = DateTime.Now;
@@ -138,6 +233,7 @@
                 ViewBag.CategoryList = new SelectList(_context.Categories.Where(c => c.IsActive == true), "CategoryID", "CategoryName");
                 ViewBag.AuthorList = new SelectList(_context.Authors.Where(a => a.IsActive == true), "AuthorID", "AuthorName");
                 ViewBag.PublisherList = new SelectList(_context.Publishers.Where(p => p.IsActive == true), "PublisherID", "PublisherName");
+                PopulateLocationViewBags(book.Floor, book.ShelfCode);
                 return View(book);
             }
 
@@ -159,6 +255,7 @@
 
                 var snap = _inventory.GetSnapshotAsync(id).GetAwaiter().GetResult();
                 ViewBag.CurrentlyBorrowed = snap?.ActualBorrowedCount ?? 0;
+                PopulateLocationViewBags(book.Floor, book.ShelfCode);
 
                 return View(book);
             }
@@ -195,6 +292,18 @@
                     ModelState.AddModelError("PublisherID", "Nhà xuất bản được chọn không hợp lệ!");
                 }
 
+                book.Floor = NormalizeFloor(book.Floor);
+                book.ShelfCode = NormalizeShelfCode(book.ShelfCode);
+
+                if (book.Floor != null && book.Floor.Length > 50)
+                {
+                    ModelState.AddModelError("Floor", "Tên tầng không được vượt quá 50 ký tự!");
+                }
+                if (book.ShelfCode != null && book.ShelfCode.Length > 30)
+                {
+                    ModelState.AddModelError("ShelfCode", "Mã kệ không được vượt quá 30 ký tự!");
+                }
+
                 if (ModelState.IsValid)
                 {
                     existingBook.Title = book.Title;
@@ -202,6 +311,8 @@
                     existingBook.AuthorID = book.AuthorID;
                     existingBook.PublisherID = book.PublisherID;
                     existingBook.PublishYear = book.PublishYear;
+                    existingBook.Floor = book.Floor;
+                    existingBook.ShelfCode = book.ShelfCode;
                     existingBook.Summary = book.Summary;
                     existingBook.Contents = book.Contents;
                     existingBook.Images = book.Images;
@@ -222,6 +333,7 @@
                 ViewBag.AuthorList = new SelectList(_context.Authors, "AuthorID", "AuthorName", book.AuthorID);
                 ViewBag.PublisherList = new SelectList(_context.Publishers, "PublisherID", "PublisherName", book.PublisherID);
                 ViewBag.CurrentlyBorrowed = currentlyBorrowed;
+                PopulateLocationViewBags(book.Floor, book.ShelfCode);
 
                 return View(book);
             }

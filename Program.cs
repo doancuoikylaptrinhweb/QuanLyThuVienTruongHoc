@@ -97,6 +97,12 @@ try
             IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBook') AND name = 'BookCode')
                 ALTER TABLE [dbo].[tblBook] ADD [BookCode] NVARCHAR(30) NULL;
 
+            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBook') AND name = 'Floor')
+                ALTER TABLE [dbo].[tblBook] ADD [Floor] NVARCHAR(50) NULL;
+
+            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBook') AND name = 'ShelfCode')
+                ALTER TABLE [dbo].[tblBook] ADD [ShelfCode] NVARCHAR(30) NULL;
+
             IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowTicket') AND name = 'TicketCode')
                 ALTER TABLE [dbo].[tblBorrowTicket] ADD [TicketCode] NVARCHAR(30) NULL;
 
@@ -105,6 +111,28 @@ try
 
             IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowDetail') AND name = 'IsReturned')
                 ALTER TABLE [dbo].[tblBorrowDetail] ADD [IsReturned] BIT NOT NULL DEFAULT 0;
+
+            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowDetail') AND name = 'DueDate')
+                ALTER TABLE [dbo].[tblBorrowDetail] ADD [DueDate] DATETIME NULL;
+
+            IF OBJECT_ID('tblBorrowExtension', 'U') IS NULL
+            BEGIN
+                CREATE TABLE [dbo].[tblBorrowExtension] (
+                    [ExtensionID] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                    [TicketID] INT NOT NULL,
+                    [DetailID] INT NULL,
+                    [BookID] BIGINT NULL,
+                    [ExtensionType] NVARCHAR(20) NOT NULL DEFAULT N'Online',
+                    [OldDueDate] DATETIME NOT NULL,
+                    [NewDueDate] DATETIME NOT NULL,
+                    [DaysAdded] INT NOT NULL,
+                    [PerformedByUserID] INT NULL,
+                    [PerformedByName] NVARCHAR(100) NULL,
+                    [Reason] NVARCHAR(500) NULL,
+                    [CreatedDate] DATETIME NOT NULL DEFAULT GETDATE()
+                );
+                CREATE INDEX [IX_tblBorrowExtension_TicketID] ON [dbo].[tblBorrowExtension] ([TicketID]);
+            END
 
             IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowDetail') AND name = 'ReturnDate')
                 ALTER TABLE [dbo].[tblBorrowDetail] ADD [ReturnDate] DATETIME NULL;

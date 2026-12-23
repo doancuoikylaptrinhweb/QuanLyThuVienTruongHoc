@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 using LibraryManagement.Models;
+using LibraryManagement.Services;
 
 namespace LibraryManagement.Areas.Admin.Controllers
 {
@@ -11,10 +13,23 @@ namespace LibraryManagement.Areas.Admin.Controllers
     public class BorrowController : AdminBaseController
     {
         private readonly DataContext _context;
+        private readonly BorrowExtensionService _extensionService;
 
-        public BorrowController(DataContext context)
+        public BorrowController(DataContext context, BorrowExtensionService extensionService)
         {
             _context = context;
+            _extensionService = extensionService;
+        }
+
+        private (int UserId, string DisplayName) GetCurrentAdminInfo()
+        {
+            var idClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                       ?? User.FindFirst("UserID")?.Value;
+            int uid = int.TryParse(idClaim, out int parsed) ? parsed : 0;
+            string name = User.FindFirst(ClaimTypes.GivenName)?.Value
+                       ?? User.Identity?.Name
+                       ?? "Quản trị viên";
+            return (uid, name);
         }
 
         // 1. DANH SÁCH PHIẾU MƯỢN & TÌM KIẾM
@@ -69,6 +84,24 @@ namespace LibraryManagement.Areas.Admin.Controllers
             var bookIds = allDetails.Select(d => d.BookID).Distinct().ToList();
             ViewBag.Books = _context.Books.Where(b => bookIds.Contains(b.BookID)).ToDictionary(b => b.BookID, b => b);
 
+            // Thống kê số lần gia hạn Online & Admin theo từng phiếu
+            var extList = ticketIds.Count == 0
+                ? new List<tblBorrowExtension>()
+                : _context.BorrowExtensions.Where(e => ticketIds.Contains(e.TicketID)).ToList();
+
+            var onlineCounts = new Dictionary<int, int>();
+            var adminCounts = new Dictionary<int, int>();
+            foreach (var t in listTickets)
+            {
+                int oCnt = extList.Count(e => e.TicketID == t.TicketID && e.ExtensionType == "Online");
+                if (oCnt == 0 && (t.Note ?? string.Empty).Contains("[Gia hạn", StringComparison.OrdinalIgnoreCase))
+                    oCnt = 1;
+                onlineCounts[t.TicketID] = oCnt;
+                adminCounts[t.TicketID] = extList.Count(e => e.TicketID == t.TicketID && e.ExtensionType == "Admin");
+            }
+            ViewBag.OnlineExtensionCounts = onlineCounts;
+            ViewBag.AdminExtensionCounts = adminCounts;
+
             return View(listTickets);
         }
 
@@ -94,7 +127,50 @@ namespace LibraryManagement.Areas.Admin.Controllers
             ViewBag.Details = details;
             ViewBag.Books = books;
 
+            var extHistory = _context.BorrowExtensions
+                .Where(e => e.TicketID == id)
+                .OrderByDescending(e => e.CreatedDate)
+                .ToList();
+            int onlineCount = _extensionService.GetOnlineExtensionCountAsync(ticket).GetAwaiter().GetResult();
+            int adminCount = extHistory.Count(e => e.ExtensionType == "Admin");
+
+            ViewBag.ExtensionHistory = extHistory;
+            ViewBag.OnlineExtensionCount = onlineCount;
+            ViewBag.AdminExtensionCount = adminCount;
+
             return View(ticket);
+        }
+
+        // 2B. ADMIN GIA HẠN THỦ CÔNG TOÀN BỘ PHIẾU MƯỢN
+        [HttpPost]
+        [Authorize(Roles = "Admin,Librarian")]
+        public async Task<IActionResult> ExtendTicket(int ticketId, int days = 7, string? reason = null)
+        {
+            var (adminId, adminName) = GetCurrentAdminInfo();
+            var result = await _extensionService.AdminExtendTicketAsync(ticketId, days, reason, adminId, adminName);
+
+            if (result.Success)
+                TempData["Success"] = result.Message;
+            else
+                TempData["Error"] = result.Message;
+
+            return RedirectToAction(nameof(Detail), new { id = ticketId });
+        }
+
+        // 2C. ADMIN GIA HẠN THỦ CÔNG TỪNG CUỐN SÁCH TRONG PHIẾU
+        [HttpPost]
+        [Authorize(Roles = "Admin,Librarian")]
+        public async Task<IActionResult> ExtendBookItem(int detailId, int ticketId, int days = 7, string? reason = null)
+        {
+            var (adminId, adminName) = GetCurrentAdminInfo();
+            var result = await _extensionService.AdminExtendBookItemAsync(detailId, days, reason, adminId, adminName);
+
+            if (result.Success)
+                TempData["Success"] = result.Message;
+            else
+                TempData["Error"] = result.Message;
+
+            return RedirectToAction(nameof(Detail), new { id = ticketId });
         }
 
         // API TÌM KIẾM ĐỘC GIẢ THEO MÃ HOẶC TÊN (DÙNG CHO Ô TÌM KIẾM KHI LẬP PHIẾU MƯỢN)

@@ -15,6 +15,7 @@ namespace LibraryManagement.Models
         public DbSet<tblUser> Users { get; set; }
         public DbSet<tblBorrowTicket> BorrowTickets { get; set; }
         public DbSet<tblBorrowDetail> BorrowDetails { get; set; }
+        public DbSet<tblBorrowExtension> BorrowExtensions { get; set; }
         public DbSet<tblAdminMenu> AdminMenus { get; set; }
         public DbSet<tblOverdueWarning> OverdueWarnings { get; set; }
         public DbSet<tblReaderNotification> ReaderNotifications { get; set; }
