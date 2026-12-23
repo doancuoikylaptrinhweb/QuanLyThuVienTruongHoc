@@ -314,6 +314,44 @@ namespace LibraryManagement.Controllers
             return RedirectToAction(nameof(MyRequests));
         }
 
+        // 5. ĐỘC GIẢ HỦY YÊU CẦU MƯỢN SÁCH (CHỈ CHO PHÉP KHI TRẠNG THÁI LÀ 'Pending')
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult CancelRequest(int id)
+        {
+            int userId = GetCurrentUserId();
+            if (userId <= 0)
+            {
+                TempData["Error"] = "Vui lòng đăng nhập để thực hiện thao tác này.";
+                return RedirectToAction("Login", "Auth", new { returnUrl = Url.Action(nameof(MyRequests), "BorrowRequest") });
+            }
+
+            var ticket = _context.BorrowTickets.FirstOrDefault(t => t.TicketID == id && t.UserID == userId);
+            if (ticket == null)
+            {
+                TempData["Error"] = "Không tìm thấy phiếu mượn tương ứng của bạn.";
+                return RedirectToAction(nameof(MyRequests));
+            }
+
+            if (ticket.Status != "Pending")
+            {
+                TempData["Error"] = $"Chỉ có thể hủy yêu cầu mượn đang ở trạng thái chờ duyệt. Phiếu [{ticket.Code}] hiện đang ở trạng thái '{ticket.Status}'.";
+                return RedirectToAction(nameof(MyRequests));
+            }
+
+            ticket.Status = "Đã hủy";
+            const string cancelNote = "Độc giả tự hủy yêu cầu mượn trực tuyến";
+            ticket.Note = string.IsNullOrWhiteSpace(ticket.Note)
+                ? cancelNote
+                : $"{ticket.Note} | {cancelNote}";
+
+            _context.BorrowTickets.Update(ticket);
+            _context.SaveChanges();
+
+            TempData["Success"] = $"Đã hủy yêu cầu mượn sách [{ticket.Code}] thành công.";
+            return RedirectToAction(nameof(MyRequests));
+        }
+
         // 5. TRANG TRA CỨU PHIẾU MƯỢN ĐỘC LẬP (/Borrow/Lookup)
         [HttpGet]
         [Route("/Borrow/Lookup")]

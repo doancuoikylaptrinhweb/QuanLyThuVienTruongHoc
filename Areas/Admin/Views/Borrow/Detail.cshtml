@@ -20,7 +20,7 @@
         || Model.Status == "Chờ duyệt trả";
     var unreturnedDetails = details.Where(d => !d.IsReturned).ToList();
     DateTime effectiveTicketDue = unreturnedDetails.Count > 0 ? unreturnedDetails.Max(d => d.DueDate ?? Model.DueDate) : Model.DueDate;
-    bool isOverdue = Model.Status != "Đã trả" && DateTime.Now.Date > (unreturnedDetails.Count > 0 ? unreturnedDetails.Min(d => d.DueDate ?? Model.DueDate) : Model.DueDate).Date;
+    bool isOverdue = Model.Status != "Đã trả" && Model.Status != "Đã hủy" && Model.Status != "Từ chối" && Model.Status != "Pending" && DateTime.Now.Date > (unreturnedDetails.Count > 0 ? unreturnedDetails.Min(d => d.DueDate ?? Model.DueDate) : Model.DueDate).Date;
     bool canExtendTicket = isExtendableStatus && remainingBooks > 0 && !isOverdue;
 }
 
@@ -181,6 +181,18 @@
                         else if (Model.Status == "Trả một phần")
                         {
                             <span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill px-3 py-1">Đã trả một phần</span>
+                        }
+                        else if (Model.Status == "Pending")
+                        {
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-1">Chờ duyệt mượn</span>
+                        }
+                        else if (Model.Status == "Đã hủy")
+                        {
+                            <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill px-3 py-1">Đã hủy</span>
+                        }
+                        else if (Model.Status == "Từ chối")
+                        {
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-1">Từ chối</span>
                         }
                         else
                         {

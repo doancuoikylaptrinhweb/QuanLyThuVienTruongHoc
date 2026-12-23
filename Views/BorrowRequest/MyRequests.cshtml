@@ -78,7 +78,7 @@
                         bool canReturn = ticket.Status == "Đang mượn" || ticket.Status == "Trả một phần" || ticket.Status == "Quá hạn";
                         bool isPendingReturn = ticket.Status == "Chờ duyệt trả";
                         bool isPendingBorrow = ticket.Status == "Pending";
-                        bool isOverdue = ticket.Status != "Đã trả" && ticket.Status != "Từ chối" && ticket.DueDate != default && DateTime.Now.Date > ticket.DueDate.Date;
+                        bool isOverdue = ticket.Status != "Đã trả" && ticket.Status != "Từ chối" && ticket.Status != "Đã hủy" && ticket.Status != "Pending" && ticket.DueDate != default && DateTime.Now.Date > ticket.DueDate.Date;
 
                         string badgeClass = ticket.Status switch
                         {
@@ -88,6 +88,7 @@
                             "Đã trả" => "bg-success-subtle text-success border border-success-subtle",
                             "Trả một phần" => "bg-info-subtle text-info border border-info-subtle",
                             "Từ chối" => "bg-danger-subtle text-danger border border-danger-subtle",
+                            "Đã hủy" => "bg-secondary-subtle text-secondary border border-secondary-subtle",
                             "Quá hạn" => "bg-danger-subtle text-danger border border-danger-subtle",
                             _ => "bg-secondary-subtle text-secondary border"
                         };
@@ -109,8 +110,8 @@
                                 @foreach (var d in details)
                                 {
                                     var book = books.ContainsKey(d.BookID) ? books[d.BookID] : null;
-                                    string returnStatus = d.IsReturned ? "Đã trả" : (ticket.Status == "Pending" ? "Chờ duyệt" : (ticket.Status == "Chờ duyệt trả" ? "Chờ nhận trả" : "Đang mượn"));
-                                    string returnBadgeClass = d.IsReturned ? "bg-success text-white" : (ticket.Status == "Pending" ? "bg-warning text-dark" : (ticket.Status == "Chờ duyệt trả" ? "bg-info text-dark" : "bg-primary text-white"));
+                                    string returnStatus = d.IsReturned ? "Đã trả" : (ticket.Status == "Pending" ? "Chờ duyệt" : (ticket.Status == "Chờ duyệt trả" ? "Chờ nhận trả" : (ticket.Status == "Đã hủy" ? "Đã hủy" : (ticket.Status == "Từ chối" ? "Từ chối" : "Đang mượn"))));
+                                    string returnBadgeClass = d.IsReturned ? "bg-success text-white" : (ticket.Status == "Pending" ? "bg-warning text-dark" : (ticket.Status == "Chờ duyệt trả" ? "bg-info text-dark" : (ticket.Status == "Đã hủy" ? "bg-secondary text-white" : (ticket.Status == "Từ chối" ? "bg-danger text-white" : "bg-primary text-white"))));
 
                                     <div class="d-flex align-items-center gap-2">
                                         <span class="badge bg-light text-primary border border-primary-subtle small fw-semibold">
@@ -218,8 +219,47 @@
                                 }
                                 else if (isPendingBorrow)
                                 {
-                                    <span class="text-muted small">
-                                        <i class="bi bi-clock me-1"></i> Đang chờ duyệt
+                                    <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold shadow-sm d-inline-flex align-items-center gap-1"
+                                            data-bs-toggle="modal" data-bs-target="#cancelModal-@ticket.TicketID">
+                                        <i class="bi bi-x-circle"></i> Hủy yêu cầu
+                                    </button>
+
+                                    <!-- MODAL XÁC NHẬN HỦY YÊU CẦU MƯỢN SÁCH -->
+                                    <div class="modal fade" id="cancelModal-@ticket.TicketID" tabindex="-1" aria-hidden="true">
+                                        <div class="modal-dialog modal-dialog-centered">
+                                            <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden text-start">
+                                                <div class="modal-header bg-danger text-white py-3">
+                                                    <h5 class="modal-title fw-bold">
+                                                        <i class="bi bi-x-circle me-2"></i> Hủy Yêu Cầu Mượn Sách
+                                                    </h5>
+                                                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                                                </div>
+                                                <form method="post" asp-controller="BorrowRequest" asp-action="CancelRequest">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="id" value="@ticket.TicketID" />
+                                                    <div class="modal-body p-4">
+                                                        <p class="mb-2 text-dark fw-semibold">
+                                                            Bạn có chắc chắn muốn hủy yêu cầu mượn sách này không?
+                                                        </p>
+                                                        <p class="text-muted small mb-0">
+                                                            Mã phiếu: <strong>@ticket.Code</strong>. Sau khi hủy, phiếu sẽ chuyển sang trạng thái <strong>Đã hủy</strong> và được lưu trong lịch sử.
+                                                        </p>
+                                                    </div>
+                                                    <div class="modal-footer border-0 bg-light p-3">
+                                                        <button type="button" class="btn btn-outline-secondary rounded-pill px-4" data-bs-dismiss="modal">Quay lại</button>
+                                                        <button type="submit" class="btn btn-danger rounded-pill px-4 fw-semibold shadow-sm">
+                                                            <i class="bi bi-check-lg me-1"></i> Xác nhận hủy
+                                                        </button>
+                                                    </div>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                                else if (ticket.Status == "Đã hủy")
+                                {
+                                    <span class="text-secondary small fw-semibold">
+                                        <i class="bi bi-slash-circle me-1"></i> Đã hủy
                                     </span>
                                 }
                                 else if (ticket.Status == "Đã trả")
