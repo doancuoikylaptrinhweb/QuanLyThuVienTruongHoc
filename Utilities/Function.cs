@@ -15,14 +15,9 @@ namespace LibraryManagement.Utilities
             _httpContextAccessor = httpContextAccessor;
         }
 
-        // Biến static lưu trữ fallback (nếu chưa dùng claims)
-        private static int _fallbackUserID = 0;
-        private static string _fallbackUserName = string.Empty;
-        private static string _fallbackEmail = string.Empty;
-        private static string _fallbackRole = string.Empty;
         public static string _Message = string.Empty;
 
-        // 1. Thuộc tính động lấy trực tiếp từ Cookie Claims của request hiện tại (tránh race-condition giữa nhiều user)
+        // 1. Thuộc tính động CHỈ đọc từ Cookie Claims của request hiện tại (không dùng biến static fallback để tránh lộ phiên giữa các người dùng)
         public static int _UserID
         {
             get
@@ -33,9 +28,8 @@ namespace LibraryManagement.Utilities
                     var idClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                     if (int.TryParse(idClaim, out int uid)) return uid;
                 }
-                return _fallbackUserID;
+                return 0;
             }
-            set => _fallbackUserID = value;
         }
 
         public static string _UserName
@@ -45,13 +39,12 @@ namespace LibraryManagement.Utilities
                 var user = _httpContextAccessor?.HttpContext?.User;
                 if (user?.Identity?.IsAuthenticated == true)
                 {
-                    var name = user.FindFirst(ClaimTypes.GivenName)?.Value 
+                    var name = user.FindFirst(ClaimTypes.GivenName)?.Value
                                ?? user.FindFirst(ClaimTypes.Name)?.Value;
                     if (!string.IsNullOrEmpty(name)) return name;
                 }
-                return _fallbackUserName;
+                return string.Empty;
             }
-            set => _fallbackUserName = value;
         }
 
         public static string _Email
@@ -64,9 +57,8 @@ namespace LibraryManagement.Utilities
                     var email = user.FindFirst(ClaimTypes.Email)?.Value;
                     if (!string.IsNullOrEmpty(email)) return email;
                 }
-                return _fallbackEmail;
+                return string.Empty;
             }
-            set => _fallbackEmail = value;
         }
 
         public static string _Role
@@ -79,9 +71,8 @@ namespace LibraryManagement.Utilities
                     var role = user.FindFirst(ClaimTypes.Role)?.Value;
                     if (!string.IsNullOrEmpty(role)) return role;
                 }
-                return _fallbackRole;
+                return string.Empty;
             }
-            set => _fallbackRole = value;
         }
 
         // 2. Hàm sinh URL thân thiện cho chi tiết sách
@@ -121,15 +112,11 @@ namespace LibraryManagement.Utilities
             return str;
         }
 
-        // 5. Hàm kiểm tra đã đăng nhập chưa (ưu tiên kiểm tra Cookie Auth của request)
+        // 5. Hàm kiểm tra đã đăng nhập chưa (chỉ kiểm tra Cookie Auth của request hiện tại)
         public static bool IsLogin()
         {
             var user = _httpContextAccessor?.HttpContext?.User;
-            if (user?.Identity?.IsAuthenticated == true)
-            {
-                return true;
-            }
-            return _fallbackUserID > 0 && !string.IsNullOrEmpty(_fallbackUserName);
+            return user?.Identity?.IsAuthenticated == true;
         }
 
         // 6. Hàm kiểm tra quyền Quản trị (Admin hoặc Thủ thư)
@@ -140,16 +127,12 @@ namespace LibraryManagement.Utilities
             {
                 return user.IsInRole("Admin") || user.IsInRole("Librarian");
             }
-            return IsLogin() && (_fallbackRole == "Admin" || _fallbackRole == "Librarian");
+            return false;
         }
 
-        // 7. Hàm xóa phiên đăng nhập (Đăng xuất)
+        // 7. Hàm xóa thông báo phiên tạm
         public static void ClearSession()
         {
-            _fallbackUserID = 0;
-            _fallbackUserName = string.Empty;
-            _fallbackEmail = string.Empty;
-            _fallbackRole = string.Empty;
             _Message = string.Empty;
         }
         // 8. Chuẩn hóa đường dẫn ảnh bìa sách để hoạt động đúng ở mọi route (/, /Lookup, /Book/Detail/{id}, /Admin/...)

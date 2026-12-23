@@ -15,6 +15,17 @@ namespace LibraryManagement.Areas.Admin.Controllers
         private readonly DataContext _context;
         private readonly BorrowExtensionService _extensionService;
 
+        private static readonly string[] ReturnableStatuses =
+        {
+            "Đang mượn",
+            "Trả một phần",
+            "Quá hạn",
+            "Chờ duyệt trả"
+        };
+
+        private static bool CanReturnTicket(tblBorrowTicket? ticket) =>
+            ticket != null && ticket.Status != null && ReturnableStatuses.Contains(ticket.Status);
+
         public BorrowController(DataContext context, BorrowExtensionService extensionService)
         {
             _context = context;
@@ -416,6 +427,13 @@ namespace LibraryManagement.Areas.Admin.Controllers
             int ticketId = detail.TicketID;
             long bookId = detail.BookID;
 
+            var ticketCheck = _context.BorrowTickets.AsNoTracking().FirstOrDefault(t => t.TicketID == ticketId);
+            if (!CanReturnTicket(ticketCheck))
+            {
+                TempData["Error"] = $"Không thể hoàn kho sách vì phiếu [{ticketCheck?.Code ?? $"PM{ticketId:D4}"}] đang ở trạng thái '{ticketCheck?.Status ?? "không hợp lệ"}'.";
+                return RedirectToAction(nameof(Detail), new { id = ticketId });
+            }
+
             using var transaction = _context.Database.BeginTransaction();
             try
             {
@@ -491,6 +509,12 @@ namespace LibraryManagement.Areas.Admin.Controllers
                 return RedirectToAction(nameof(Index));
             }
 
+            if (!CanReturnTicket(ticket))
+            {
+                TempData["Error"] = $"Không thể hoàn kho phiếu [{ticket.Code}] vì phiếu đang ở trạng thái '{ticket.Status}'.";
+                return RedirectToAction(nameof(Detail), new { id });
+            }
+
             using var transaction = _context.Database.BeginTransaction();
             try
             {
@@ -548,6 +572,17 @@ namespace LibraryManagement.Areas.Admin.Controllers
         [Authorize(Roles = "Admin,Librarian")]
         public IActionResult ReturnBook(int id)
         {
+            var ticket = _context.BorrowTickets.AsNoTracking().FirstOrDefault(t => t.TicketID == id);
+            if (ticket == null)
+            {
+                TempData["Error"] = "Không tìm thấy phiếu mượn yêu cầu!";
+                return RedirectToAction(nameof(Index));
+            }
+            if (!CanReturnTicket(ticket))
+            {
+                TempData["Error"] = $"Không thể trả sách cho phiếu [{ticket.Code}] vì phiếu đang ở trạng thái '{ticket.Status}'.";
+                return RedirectToAction(nameof(Detail), new { id });
+            }
             return ReturnTicket(id, "Hoàn kho toàn bộ qua nút thao tác nhanh");
         }
 
@@ -660,6 +695,12 @@ namespace LibraryManagement.Areas.Admin.Controllers
             if (ticket == null)
             {
                 TempData["Error"] = "Không tìm thấy phiếu mượn tương ứng.";
+                return RedirectToAction(nameof(PendingRequests));
+            }
+
+            if (!CanReturnTicket(ticket))
+            {
+                TempData["Error"] = $"Không thể duyệt trả phiếu [{ticket.Code}] vì phiếu đang ở trạng thái '{ticket.Status}'.";
                 return RedirectToAction(nameof(PendingRequests));
             }
 

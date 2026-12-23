@@ -98,11 +98,6 @@ namespace LibraryManagement.Controllers
                 authProperties
             );
 
-            Functions._UserID = check.UserID;
-            Functions._UserName = check.FullName ?? check.UserName;
-            Functions._Email = check.Email ?? string.Empty;
-            Functions._Role = check.Role ?? "Reader";
-
             if (check.Role == "Admin" || check.Role == "Librarian")
             {
                 return Redirect("/Admin");
@@ -211,11 +206,6 @@ namespace LibraryManagement.Controllers
                     CookieAuthenticationDefaults.AuthenticationScheme,
                     new ClaimsPrincipal(claimsIdentity)
                 );
-
-                Functions._UserID = newUser.UserID;
-                Functions._UserName = newUser.FullName;
-                Functions._Email = newUser.Email ?? string.Empty;
-                Functions._Role = "Reader";
 
                 TempData["AuthSuccess"] = $"Đăng ký tài khoản Bạn đọc [{newUser.Code}] thành công!";
                 return Redirect("/Profile");
