@@ -25,10 +25,65 @@
                 }
             </p>
         </div>
-        <div class="col-md-4 text-md-end">
+        <div class="col-md-4 text-md-end d-flex flex-wrap justify-content-md-end gap-2">
+            <button type="button" class="btn btn-outline-light rounded-pill px-3 py-2 fw-semibold"
+                    data-bs-toggle="modal" data-bs-target="#editProfileModal">
+                <i class="bi bi-pencil-square me-1"></i> Sửa hồ sơ
+            </button>
             <a href="/Lookup" class="btn btn-light rounded-pill px-4 py-2 fw-semibold text-primary shadow-sm">
                 <i class="bi bi-search me-1"></i> Tìm &amp; Mượn sách mới
             </a>
+        </div>
+    </div>
+</div>
+
+<!-- Modal cập nhật thông tin cá nhân (chỉ cho sửa Họ tên & Email) -->
+<div class="modal fade" id="editProfileModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-person-lines-fill me-2"></i> Cập Nhật Thông Tin Cá Nhân
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="post" action="/Profile/Update">
+                @Html.AntiForgeryToken()
+                <div class="modal-body p-4">
+                    <div class="row g-3 mb-3">
+                        <div class="col-sm-4">
+                            <label class="form-label fw-semibold small text-muted">Mã bạn đọc</label>
+                            <input type="text" class="form-control bg-light" value="@(user?.Code)" readonly disabled />
+                        </div>
+                        <div class="col-sm-4">
+                            <label class="form-label fw-semibold small text-muted">Tên đăng nhập</label>
+                            <input type="text" class="form-control bg-light" value="@(user?.UserName)" readonly disabled />
+                        </div>
+                        <div class="col-sm-4">
+                            <label class="form-label fw-semibold small text-muted">Quyền</label>
+                            <input type="text" class="form-control bg-light" value="@(user?.Role)" readonly disabled />
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small">Họ và tên <span class="text-danger">*</span></label>
+                        <input type="text" name="fullName" class="form-control" maxlength="100" required
+                               value="@(user?.FullName)" placeholder="Nhập họ và tên..." />
+                    </div>
+
+                    <div class="mb-1">
+                        <label class="form-label fw-semibold small">Email <span class="text-danger">*</span></label>
+                        <input type="email" name="email" class="form-control" required
+                               value="@(user?.Email)" placeholder="example@domain.edu.vn" />
+                    </div>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-light border rounded-pill px-4" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-4 fw-semibold">
+                        <i class="bi bi-save me-1"></i> Lưu thay đổi
+                    </button>
+                </div>
+            </form>
         </div>
     </div>
 </div>

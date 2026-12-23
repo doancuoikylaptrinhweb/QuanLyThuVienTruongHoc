@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using LibraryManagement.Models;
@@ -215,6 +216,74 @@ namespace LibraryManagement.Controllers
                 ViewBag.Error = "Có lỗi xảy ra khi tạo tài khoản: " + (ex.InnerException?.Message ?? ex.Message);
                 return View();
             }
+        }
+
+        [Authorize]
+        [HttpGet]
+        [Route("/Auth/ChangePassword")]
+        public IActionResult ChangePassword()
+        {
+            return View();
+        }
+
+        [Authorize]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [Route("/Auth/ChangePassword")]
+        public async Task<IActionResult> ChangePassword(string? oldPassword, string? newPassword, string? confirmPassword)
+        {
+            var idClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (!int.TryParse(idClaim, out int userId) || userId <= 0)
+            {
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return Redirect("/Auth/Login");
+            }
+
+            if (string.IsNullOrEmpty(oldPassword) || string.IsNullOrEmpty(newPassword) || string.IsNullOrEmpty(confirmPassword))
+            {
+                ViewBag.Error = "Vui lòng nhập đầy đủ mật khẩu cũ, mật khẩu mới và xác nhận mật khẩu!";
+                return View();
+            }
+
+            if (newPassword.Length < 6)
+            {
+                ViewBag.Error = "Mật khẩu mới phải có ít nhất 6 ký tự!";
+                return View();
+            }
+
+            if (newPassword != confirmPassword)
+            {
+                ViewBag.Error = "Xác nhận mật khẩu mới không khớp!";
+                return View();
+            }
+
+            if (newPassword == oldPassword)
+            {
+                ViewBag.Error = "Mật khẩu mới phải khác mật khẩu cũ!";
+                return View();
+            }
+
+            var user = _context.Users.Find(userId);
+            if (user == null || user.IsActive == false)
+            {
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return Redirect("/Auth/Login");
+            }
+
+            bool isOldValid = PasswordSecurity.VerifyPassword(user, user.Password, oldPassword, out _);
+            if (!isOldValid)
+            {
+                ViewBag.Error = "Mật khẩu cũ không chính xác!";
+                return View();
+            }
+
+            user.Password = PasswordSecurity.HashPassword(user, newPassword);
+            _context.SaveChanges();
+
+            await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            Functions.ClearSession();
+            TempData["AuthSuccess"] = "Đổi mật khẩu thành công! Vui lòng đăng nhập lại bằng mật khẩu mới.";
+            return Redirect("/Auth/Login");
         }
 
         [Route("/Auth/Logout")]
