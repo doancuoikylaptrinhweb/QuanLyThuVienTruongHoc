@@ -50,6 +50,7 @@ builder.Services.AddSingleton<LibraryManagement.Services.ChatIntentClassifier>()
 builder.Services.AddScoped<LibraryManagement.Services.BookInventoryService>();
 builder.Services.AddScoped<LibraryManagement.Services.PersonalBorrowService>();
 builder.Services.AddScoped<LibraryManagement.Services.BorrowExtensionService>();
+builder.Services.AddScoped<LibraryManagement.Services.FineService>();
 builder.Services.AddScoped<LibraryManagement.Services.ChatErrorHandler>();
 builder.Services.AddScoped<LibraryManagement.Plugins.BookPlugin>();
 builder.Services.AddScoped<LibraryManagement.Plugins.BorrowPlugin>();
@@ -139,6 +140,30 @@ try
 
             IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowDetail') AND name = 'Note')
                 ALTER TABLE [dbo].[tblBorrowDetail] ADD [Note] NVARCHAR(255) NULL;
+
+            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowDetail') AND name = 'ReturnStatus')
+                ALTER TABLE [dbo].[tblBorrowDetail] ADD [ReturnStatus] NVARCHAR(30) NULL;
+
+            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowDetail') AND name = 'CompensationAmount')
+                ALTER TABLE [dbo].[tblBorrowDetail] ADD [CompensationAmount] DECIMAL(18,2) NOT NULL DEFAULT 0;
+
+            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowDetail') AND name = 'FinePaymentStatus')
+                ALTER TABLE [dbo].[tblBorrowDetail] ADD [FinePaymentStatus] NVARCHAR(20) NULL;
+
+            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowDetail') AND name = 'FinePaidDate')
+                ALTER TABLE [dbo].[tblBorrowDetail] ADD [FinePaidDate] DATETIME NULL;
+
+            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowDetail') AND name = 'FineCollectedByUserID')
+                ALTER TABLE [dbo].[tblBorrowDetail] ADD [FineCollectedByUserID] INT NULL;
+
+            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowDetail') AND name = 'FineCollectedByName')
+                ALTER TABLE [dbo].[tblBorrowDetail] ADD [FineCollectedByName] NVARCHAR(100) NULL;
+
+            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowDetail') AND name = 'ProcessedByUserID')
+                ALTER TABLE [dbo].[tblBorrowDetail] ADD [ProcessedByUserID] INT NULL;
+
+            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblBorrowDetail') AND name = 'ProcessedByName')
+                ALTER TABLE [dbo].[tblBorrowDetail] ADD [ProcessedByName] NVARCHAR(100) NULL;
 
             IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('tblPublisher') AND name = 'IsActive')
                 ALTER TABLE [dbo].[tblPublisher] ADD [IsActive] BIT NOT NULL DEFAULT 1;

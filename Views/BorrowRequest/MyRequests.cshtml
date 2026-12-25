@@ -78,7 +78,7 @@
                         bool canReturn = ticket.Status == "Đang mượn" || ticket.Status == "Trả một phần" || ticket.Status == "Quá hạn";
                         bool isPendingReturn = ticket.Status == "Chờ duyệt trả";
                         bool isPendingBorrow = ticket.Status == "Pending";
-                        bool isOverdue = ticket.Status != "Đã trả" && ticket.Status != "Từ chối" && ticket.Status != "Đã hủy" && ticket.Status != "Pending" && ticket.DueDate != default && DateTime.Now.Date > ticket.DueDate.Date;
+                        bool isOverdue = ticket.Status != "Đã trả" && ticket.Status != "Mất" && ticket.Status != "Hỏng" && ticket.Status != "Hoàn tất (Có mất/hỏng)" && ticket.Status != "Từ chối" && ticket.Status != "Đã hủy" && ticket.Status != "Pending" && ticket.DueDate != default && DateTime.Now.Date > ticket.DueDate.Date;
 
                         string badgeClass = ticket.Status switch
                         {
@@ -86,6 +86,9 @@
                             "Đang mượn" => "bg-primary-subtle text-primary border border-primary-subtle",
                             "Chờ duyệt trả" => "bg-info-subtle text-info border border-info-subtle",
                             "Đã trả" => "bg-success-subtle text-success border border-success-subtle",
+                            "Mất" => "bg-dark-subtle text-dark border border-dark-subtle",
+                            "Hỏng" => "bg-danger-subtle text-danger border border-danger-subtle",
+                            "Hoàn tất (Có mất/hỏng)" => "bg-danger-subtle text-danger border border-danger-subtle",
                             "Trả một phần" => "bg-info-subtle text-info border border-info-subtle",
                             "Từ chối" => "bg-danger-subtle text-danger border border-danger-subtle",
                             "Đã hủy" => "bg-secondary-subtle text-secondary border border-secondary-subtle",
@@ -110,8 +113,20 @@
                                 @foreach (var d in details)
                                 {
                                     var book = books.ContainsKey(d.BookID) ? books[d.BookID] : null;
-                                    string returnStatus = d.IsReturned ? "Đã trả" : (ticket.Status == "Pending" ? "Chờ duyệt" : (ticket.Status == "Chờ duyệt trả" ? "Chờ nhận trả" : (ticket.Status == "Đã hủy" ? "Đã hủy" : (ticket.Status == "Từ chối" ? "Từ chối" : "Đang mượn"))));
-                                    string returnBadgeClass = d.IsReturned ? "bg-success text-white" : (ticket.Status == "Pending" ? "bg-warning text-dark" : (ticket.Status == "Chờ duyệt trả" ? "bg-info text-dark" : (ticket.Status == "Đã hủy" ? "bg-secondary text-white" : (ticket.Status == "Từ chối" ? "bg-danger text-white" : "bg-primary text-white"))));
+                                    string returnStatus = d.EffectiveReturnStatus == "Lost" ? "Mất"
+                                        : (d.EffectiveReturnStatus == "Damaged" ? "Hỏng"
+                                        : (d.IsReturned ? "Đã trả"
+                                        : (ticket.Status == "Pending" ? "Chờ duyệt"
+                                        : (ticket.Status == "Chờ duyệt trả" ? "Chờ nhận trả"
+                                        : (ticket.Status == "Đã hủy" ? "Đã hủy"
+                                        : (ticket.Status == "Từ chối" ? "Từ chối" : "Đang mượn"))))));
+                                    string returnBadgeClass = d.EffectiveReturnStatus == "Lost" ? "bg-dark text-white"
+                                        : (d.EffectiveReturnStatus == "Damaged" ? "bg-danger text-white"
+                                        : (d.IsReturned ? "bg-success text-white"
+                                        : (ticket.Status == "Pending" ? "bg-warning text-dark"
+                                        : (ticket.Status == "Chờ duyệt trả" ? "bg-info text-dark"
+                                        : (ticket.Status == "Đã hủy" ? "bg-secondary text-white"
+                                        : (ticket.Status == "Từ chối" ? "bg-danger text-white" : "bg-primary text-white"))))));
 
                                     <div class="d-flex align-items-center gap-2">
                                         <span class="badge bg-light text-primary border border-primary-subtle small fw-semibold">

@@ -434,6 +434,10 @@ namespace LibraryManagement.Controllers
             ViewBag.TicketDetails = allDetails.GroupBy(d => d.TicketID).ToDictionary(g => g.Key, g => g.ToList());
             ViewBag.Books = _context.Books.Where(b => bookIds.Contains(b.BookID)).ToDictionary(b => b.BookID, b => b);
             ViewBag.OverdueBooks = BuildReaderOverdueList(tickets, allDetails, ViewBag.Books as Dictionary<long, tblBook> ?? new Dictionary<long, tblBook>());
+            ViewBag.TotalOverdueFine = allDetails.Sum(d => d.FineAmount);
+            ViewBag.TotalCompensation = allDetails.Sum(d => d.CompensationAmount);
+            ViewBag.TotalUnpaidFine = allDetails.Where(d => d.EffectivePaymentStatus == "Unpaid").Sum(d => d.TotalCharge);
+            ViewBag.TotalPaidFine = allDetails.Where(d => d.EffectivePaymentStatus == "Paid").Sum(d => d.TotalCharge);
 
             return View(tickets);
         }

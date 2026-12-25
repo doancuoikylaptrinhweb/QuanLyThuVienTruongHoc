@@ -9,6 +9,11 @@
     var extHistory = ViewBag.ExtensionHistory as List<tblBorrowExtension> ?? new List<tblBorrowExtension>();
     int onlineExtCount = ViewBag.OnlineExtensionCount is int oc ? oc : 0;
     int adminExtCount = ViewBag.AdminExtensionCount is int ac ? ac : 0;
+    decimal finePerDay = ViewBag.OverdueFinePerDay is decimal fpd ? fpd : 2000m;
+    decimal totalOverdueFine = ViewBag.TotalOverdueFine is decimal tof ? tof : details.Sum(d => d.FineAmount);
+    decimal totalCompensation = ViewBag.TotalCompensation is decimal tc ? tc : details.Sum(d => d.CompensationAmount);
+    decimal totalUnpaidFine = ViewBag.TotalUnpaidFine is decimal tuf ? tuf : details.Where(d => d.EffectivePaymentStatus == "Unpaid").Sum(d => d.TotalCharge);
+    decimal totalPaidFine = ViewBag.TotalPaidFine is decimal tpf ? tpf : details.Where(d => d.EffectivePaymentStatus == "Paid").Sum(d => d.TotalCharge);
 
     int totalBooks = details.Count;
     int returnedBooks = details.Count(d => d.IsReturned);
@@ -20,7 +25,7 @@
         || Model.Status == "Chờ duyệt trả";
     var unreturnedDetails = details.Where(d => !d.IsReturned).ToList();
     DateTime effectiveTicketDue = unreturnedDetails.Count > 0 ? unreturnedDetails.Max(d => d.DueDate ?? Model.DueDate) : Model.DueDate;
-    bool isOverdue = Model.Status != "Đã trả" && Model.Status != "Đã hủy" && Model.Status != "Từ chối" && Model.Status != "Pending" && DateTime.Now.Date > (unreturnedDetails.Count > 0 ? unreturnedDetails.Min(d => d.DueDate ?? Model.DueDate) : Model.DueDate).Date;
+    bool isOverdue = Model.Status != "Đã trả" && Model.Status != "Mất" && Model.Status != "Hỏng" && Model.Status != "Hoàn tất (Có mất/hỏng)" && Model.Status != "Đã hủy" && Model.Status != "Từ chối" && Model.Status != "Pending" && unreturnedDetails.Count > 0 && DateTime.Now.Date > unreturnedDetails.Min(d => d.DueDate ?? Model.DueDate).Date;
     bool canExtendTicket = isExtendableStatus && remainingBooks > 0 && !isOverdue;
 }
 
@@ -178,6 +183,18 @@
                         {
                             <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-1">Đã trả đủ sách</span>
                         }
+                        else if (Model.Status == "Mất")
+                        {
+                            <span class="badge bg-dark-subtle text-dark border border-dark-subtle rounded-pill px-3 py-1">Mất</span>
+                        }
+                        else if (Model.Status == "Hỏng")
+                        {
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-1">Hỏng</span>
+                        }
+                        else if (Model.Status == "Hoàn tất (Có mất/hỏng)")
+                        {
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-1">Hoàn tất (Có mất/hỏng)</span>
+                        }
                         else if (Model.Status == "Trả một phần")
                         {
                             <span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill px-3 py-1">Đã trả một phần</span>
@@ -212,6 +229,34 @@
         </div>
     </div>
 
+    <!-- TỔNG HỢP TIỀN PHẠT & BỒI THƯỜNG -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm rounded-4 p-3 h-100">
+                <small class="text-muted">Phạt quá hạn (@finePerDay.ToString("N0")đ/ngày)</small>
+                <div class="fs-5 fw-bold text-warning-emphasis">@totalOverdueFine.ToString("N0") VNĐ</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm rounded-4 p-3 h-100">
+                <small class="text-muted">Bồi thường mất / hỏng</small>
+                <div class="fs-5 fw-bold text-danger">@totalCompensation.ToString("N0") VNĐ</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm rounded-4 p-3 h-100">
+                <small class="text-muted">Chưa nộp (Unpaid)</small>
+                <div class="fs-5 fw-bold text-danger">@totalUnpaidFine.ToString("N0") VNĐ</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm rounded-4 p-3 h-100">
+                <small class="text-muted">Đã thu (Paid)</small>
+                <div class="fs-5 fw-bold text-success">@totalPaidFine.ToString("N0") VNĐ</div>
+            </div>
+        </div>
+    </div>
+
     <!-- 2. DANH SÁCH CHI TIẾT CÁC BẢN SÁCH MƯỢN (tblBorrowDetail) -->
     <div class="card border-0 shadow-sm rounded-4 overflow-hidden mb-4">
         <div class="card-header bg-white py-3 px-4 border-0 d-flex justify-content-between align-items-center">
@@ -229,18 +274,20 @@
                             <th class="ps-4" style="width: 110px;">Mã sách</th>
                             <th style="width: 70px;">Bìa</th>
                             <th>Tên sách</th>
-                            <th class="text-center" style="width: 120px;">Hạn trả</th>
-                            <th class="text-center" style="width: 130px;">Trạng thái kho</th>
-                            <th class="text-center" style="width: 140px;">Ngày hoàn kho</th>
-                            <th>Ghi chú hoàn kho</th>
-                            <th class="text-center pe-4" style="width: 240px;">Thao tác</th>
+                            <th class="text-center" style="width: 110px;">Hạn trả</th>
+                            <th class="text-center" style="width: 120px;">Trạng thái sách</th>
+                            <th class="text-center" style="width: 150px;">Phạt / Bồi thường</th>
+                            <th class="text-center" style="width: 130px;">Thanh toán</th>
+                            <th class="text-center" style="width: 130px;">Ngày xử lý</th>
+                            <th>Ghi chú &amp; Người xử lý</th>
+                            <th class="text-center pe-4" style="width: 260px;">Thao tác</th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (details.Count == 0)
                         {
                             <tr>
-                                <td colspan="8" class="text-center py-4 text-muted">
+                                <td colspan="10" class="text-center py-4 text-muted">
                                     Không có cuốn sách nào trong chi tiết phiếu mượn này.
                                 </td>
                             </tr>
@@ -291,12 +338,24 @@
                                         }
                                     </td>
 
-                                    <!-- Trạng thái hoàn kho từng cuốn -->
+                                    <!-- Trạng thái xử lý từng cuốn -->
                                     <td class="text-center">
-                                        @if (item.IsReturned)
+                                        @if (item.EffectiveReturnStatus == "Returned")
                                         {
                                             <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-1">
-                                                <i class="bi bi-check-circle me-1"></i> Đã hoàn kho
+                                                <i class="bi bi-check-circle me-1"></i> Đã trả
+                                            </span>
+                                        }
+                                        else if (item.EffectiveReturnStatus == "Lost")
+                                        {
+                                            <span class="badge bg-dark-subtle text-dark border border-dark-subtle rounded-pill px-3 py-1">
+                                                <i class="bi bi-question-octagon me-1"></i> Mất
+                                            </span>
+                                        }
+                                        else if (item.EffectiveReturnStatus == "Damaged")
+                                        {
+                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-1">
+                                                <i class="bi bi-exclamation-octagon me-1"></i> Hỏng
                                             </span>
                                         }
                                         else
@@ -307,16 +366,78 @@
                                         }
                                     </td>
 
-                                    <!-- Ngày hoàn kho -->
-                                    <td class="text-center text-muted">
+                                    <!-- Tiền phạt quá hạn / bồi thường -->
+                                    <td class="text-center small">
+                                        @if (item.TotalCharge > 0)
+                                        {
+                                            if (item.FineAmount > 0)
+                                            {
+                                                <div class="text-warning-emphasis fw-semibold">Quá hạn: @item.FineAmount.ToString("N0")đ</div>
+                                            }
+                                            if (item.CompensationAmount > 0)
+                                            {
+                                                <div class="text-danger fw-semibold">Bồi thường: @item.CompensationAmount.ToString("N0")đ</div>
+                                            }
+                                        }
+                                        else if (itemOverdue)
+                                        {
+                                            var estDays = Math.Max(0, (DateTime.Now.Date - itemDue.Date).Days);
+                                            var estFine = estDays * finePerDay;
+                                            <div class="text-muted">Dự kiến: <strong class="text-danger">@estFine.ToString("N0")đ</strong></div>
+                                            <div class="text-muted" style="font-size: 11px;">(@estDays ngày × @finePerDay.ToString("N0")đ)</div>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">0đ</span>
+                                        }
+                                    </td>
+
+                                    <!-- Trạng thái thanh toán -->
+                                    <td class="text-center small">
+                                        @if (item.EffectivePaymentStatus == "Paid")
+                                        {
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1">Đã nộp</span>
+                                            @if (item.FinePaidDate.HasValue)
+                                            {
+                                                <div class="text-muted mt-1" style="font-size: 10.5px;">@item.FinePaidDate.Value.ToString("dd/MM/yyyy HH:mm")</div>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.FineCollectedByName))
+                                            {
+                                                <div class="text-muted" style="font-size: 10.5px;">Thu: @item.FineCollectedByName</div>
+                                            }
+                                        }
+                                        else if (item.EffectivePaymentStatus == "Unpaid")
+                                        {
+                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2 py-1 mb-1">Chưa nộp</span>
+                                            <form method="post" asp-area="Admin" asp-controller="Borrow" asp-action="ConfirmFinePayment"
+                                                  onsubmit="return confirm('Xác nhận đã thu @item.TotalCharge.ToString("N0") VNĐ cho cuốn sách này?');">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="detailId" value="@item.DetailID" />
+                                                <button type="submit" class="btn btn-xs btn-success rounded-pill px-2 py-0 mt-1" style="font-size: 11px;">
+                                                    <i class="bi bi-cash-coin me-1"></i>Xác nhận đã thu
+                                                </button>
+                                            </form>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">---</span>
+                                        }
+                                    </td>
+
+                                    <!-- Ngày xử lý -->
+                                    <td class="text-center text-muted small">
                                         @(item.ReturnDate.HasValue ? item.ReturnDate.Value.ToString("dd/MM/yyyy HH:mm") : "---")
                                     </td>
 
-                                    <!-- Ghi chú khi hoàn kho -->
+                                    <!-- Ghi chú khi hoàn kho / mất / hỏng -->
                                     <td>
-                                        <span class="text-secondary small">
+                                        <span class="text-secondary small d-block">
                                             @(string.IsNullOrWhiteSpace(item.Note) ? "---" : item.Note)
                                         </span>
+                                        @if (!string.IsNullOrWhiteSpace(item.ProcessedByName))
+                                        {
+                                            <small class="text-muted" style="font-size: 10.5px;">Xử lý: @item.ProcessedByName</small>
+                                        }
                                     </td>
 
                                     <!-- Nút gia hạn & hoàn kho từng cuốn -->
@@ -336,6 +457,14 @@
                                                     <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 shadow-sm"
                                                             data-bs-toggle="modal" data-bs-target="#returnSingleModal-@item.DetailID">
                                                         <i class="bi bi-check2-circle me-1"></i> Hoàn kho
+                                                    </button>
+                                                    <button type="button" class="btn btn-sm btn-outline-dark rounded-pill px-2 shadow-sm"
+                                                            data-bs-toggle="modal" data-bs-target="#lostModal-@item.DetailID">
+                                                        <i class="bi bi-question-octagon me-1"></i> Báo mất
+                                                    </button>
+                                                    <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2 shadow-sm"
+                                                            data-bs-toggle="modal" data-bs-target="#damagedModal-@item.DetailID">
+                                                        <i class="bi bi-exclamation-octagon me-1"></i> Báo hỏng
                                                     </button>
                                                 }
                                                 else
@@ -428,6 +557,90 @@
                                                                 <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Hủy</button>
                                                                 <button type="submit" class="btn btn-success rounded-pill px-4 fw-semibold">
                                                                     <i class="bi bi-check-lg me-1"></i> Hoàn kho sách
+                                                                </button>
+                                                            </div>
+                                                        </form>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <!-- Modal báo mất sách -->
+                                            <div class="modal fade" id="lostModal-@item.DetailID" tabindex="-1" aria-hidden="true">
+                                                <div class="modal-dialog modal-dialog-centered">
+                                                    <div class="modal-content border-0 shadow-lg rounded-4">
+                                                        <div class="modal-header bg-dark text-white">
+                                                            <h5 class="modal-title fw-bold">
+                                                                <i class="bi bi-question-octagon me-2"></i> Xác Nhận Báo Mất Sách
+                                                            </h5>
+                                                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                                                        </div>
+                                                        <form method="post" asp-area="Admin" asp-controller="Borrow" asp-action="ReportLostOrDamaged">
+                                                            @Html.AntiForgeryToken()
+                                                            <input type="hidden" name="detailId" value="@item.DetailID" />
+                                                            <input type="hidden" name="incidentType" value="Lost" />
+                                                            <div class="modal-body text-start p-4">
+                                                                <div class="p-3 bg-light rounded-3 mb-3 border">
+                                                                    <div><strong>Mã sách:</strong> @(book?.Code ?? $"MS{item.BookID:D4}")</div>
+                                                                    <div><strong>Tên sách:</strong> @(book?.Title ?? "Sách #" + item.BookID)</div>
+                                                                </div>
+                                                                <div class="mb-3">
+                                                                    <label class="form-label fw-semibold small">Tiền bồi thường (VNĐ, nếu có):</label>
+                                                                    <input type="number" name="compensationAmount" class="form-control" min="0" step="1000" value="0" />
+                                                                </div>
+                                                                <div class="mb-3">
+                                                                    <label class="form-label fw-semibold small">Ghi chú tình trạng:</label>
+                                                                    <textarea name="note" class="form-control" rows="2" maxlength="200" placeholder="Ví dụ: Độc giả làm mất sách khi di chuyển..."></textarea>
+                                                                </div>
+                                                                <div class="alert alert-warning py-2 px-3 small rounded-3 mb-0">
+                                                                    <i class="bi bi-exclamation-triangle me-1"></i> Thao tác sẽ đánh dấu <strong>Mất</strong>, giảm tổng số lượng sách (<strong>Quantity</strong>) đi 1 và <strong>không</strong> tăng lại tồn kho khả dụng.
+                                                                </div>
+                                                            </div>
+                                                            <div class="modal-footer border-0">
+                                                                <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Quay lại</button>
+                                                                <button type="submit" class="btn btn-dark rounded-pill px-4 fw-semibold">
+                                                                    <i class="bi bi-check-lg me-1"></i> Xác nhận mất sách
+                                                                </button>
+                                                            </div>
+                                                        </form>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <!-- Modal báo hỏng sách -->
+                                            <div class="modal fade" id="damagedModal-@item.DetailID" tabindex="-1" aria-hidden="true">
+                                                <div class="modal-dialog modal-dialog-centered">
+                                                    <div class="modal-content border-0 shadow-lg rounded-4">
+                                                        <div class="modal-header bg-danger text-white">
+                                                            <h5 class="modal-title fw-bold">
+                                                                <i class="bi bi-exclamation-octagon me-2"></i> Xác Nhận Báo Hỏng Sách
+                                                            </h5>
+                                                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                                                        </div>
+                                                        <form method="post" asp-area="Admin" asp-controller="Borrow" asp-action="ReportLostOrDamaged">
+                                                            @Html.AntiForgeryToken()
+                                                            <input type="hidden" name="detailId" value="@item.DetailID" />
+                                                            <input type="hidden" name="incidentType" value="Damaged" />
+                                                            <div class="modal-body text-start p-4">
+                                                                <div class="p-3 bg-light rounded-3 mb-3 border">
+                                                                    <div><strong>Mã sách:</strong> @(book?.Code ?? $"MS{item.BookID:D4}")</div>
+                                                                    <div><strong>Tên sách:</strong> @(book?.Title ?? "Sách #" + item.BookID)</div>
+                                                                </div>
+                                                                <div class="mb-3">
+                                                                    <label class="form-label fw-semibold small">Tiền bồi thường (VNĐ, nếu có):</label>
+                                                                    <input type="number" name="compensationAmount" class="form-control" min="0" step="1000" value="0" />
+                                                                </div>
+                                                                <div class="mb-3">
+                                                                    <label class="form-label fw-semibold small">Ghi chú tình trạng hư hỏng:</label>
+                                                                    <textarea name="note" class="form-control" rows="2" maxlength="200" placeholder="Ví dụ: Rách bìa, ướt nhiều trang không thể phục hồi..."></textarea>
+                                                                </div>
+                                                                <div class="alert alert-danger py-2 px-3 small rounded-3 mb-0">
+                                                                    <i class="bi bi-exclamation-triangle me-1"></i> Thao tác sẽ đánh dấu <strong>Hỏng</strong>, giảm tổng số lượng sách (<strong>Quantity</strong>) đi 1 và <strong>không</strong> tăng lại tồn kho khả dụng.
+                                                                </div>
+                                                            </div>
+                                                            <div class="modal-footer border-0">
+                                                                <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Quay lại</button>
+                                                                <button type="submit" class="btn btn-danger rounded-pill px-4 fw-semibold">
+                                                                    <i class="bi bi-check-lg me-1"></i> Xác nhận hỏng sách
                                                                 </button>
                                                             </div>
                                                         </form>
