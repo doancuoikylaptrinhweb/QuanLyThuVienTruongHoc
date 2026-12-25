@@ -27,6 +27,8 @@ namespace LibraryManagement.Models
         [NotMapped]
         public string DisplayReturnCode => !string.IsNullOrWhiteSpace(ReturnCode)
             ? ReturnCode
-            : (Status == "Đã trả" ? $"PT{TicketID:D4}" : "---");
+            : (Status == "Đã trả" || Status == "Mất" || Status == "Hỏng" || Status == "Hoàn tất (Có mất/hỏng)"
+                ? $"PT{TicketID:D4}"
+                : "---");
     }
 }

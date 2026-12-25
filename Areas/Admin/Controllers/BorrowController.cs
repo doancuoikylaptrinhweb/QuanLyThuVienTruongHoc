@@ -14,6 +14,7 @@ namespace LibraryManagement.Areas.Admin.Controllers
     {
         private readonly DataContext _context;
         private readonly BorrowExtensionService _extensionService;
+        private readonly FineService _fineService;
 
         private static readonly string[] ReturnableStatuses =
         {
@@ -26,10 +27,11 @@ namespace LibraryManagement.Areas.Admin.Controllers
         private static bool CanReturnTicket(tblBorrowTicket? ticket) =>
             ticket != null && ticket.Status != null && ReturnableStatuses.Contains(ticket.Status);
 
-        public BorrowController(DataContext context, BorrowExtensionService extensionService)
+        public BorrowController(DataContext context, BorrowExtensionService extensionService, FineService fineService)
         {
             _context = context;
             _extensionService = extensionService;
+            _fineService = fineService;
         }
 
         private (int UserId, string DisplayName) GetCurrentAdminInfo()
@@ -112,6 +114,7 @@ namespace LibraryManagement.Areas.Admin.Controllers
             }
             ViewBag.OnlineExtensionCounts = onlineCounts;
             ViewBag.AdminExtensionCounts = adminCounts;
+            ViewBag.OverdueFinePerDay = _fineService.OverdueFinePerDay;
 
             return View(listTickets);
         }
@@ -148,6 +151,11 @@ namespace LibraryManagement.Areas.Admin.Controllers
             ViewBag.ExtensionHistory = extHistory;
             ViewBag.OnlineExtensionCount = onlineCount;
             ViewBag.AdminExtensionCount = adminCount;
+            ViewBag.OverdueFinePerDay = _fineService.OverdueFinePerDay;
+            ViewBag.TotalOverdueFine = details.Sum(d => d.FineAmount);
+            ViewBag.TotalCompensation = details.Sum(d => d.CompensationAmount);
+            ViewBag.TotalUnpaidFine = details.Where(d => d.EffectivePaymentStatus == "Unpaid").Sum(d => d.TotalCharge);
+            ViewBag.TotalPaidFine = details.Where(d => d.EffectivePaymentStatus == "Paid").Sum(d => d.TotalCharge);
 
             return View(ticket);
         }
@@ -434,22 +442,38 @@ namespace LibraryManagement.Areas.Admin.Controllers
                 return RedirectToAction(nameof(Detail), new { id = ticketId });
             }
 
+            var (adminId, adminName) = GetCurrentAdminInfo();
+
             using var transaction = _context.Database.BeginTransaction();
             try
             {
                 DateTime now = DateTime.Now;
+                DateTime effectiveDue = _fineService.GetEffectiveDueDate(detail, ticketCheck!);
+                int overdueDays = _fineService.CalculateOverdueDays(effectiveDue, now);
+                decimal overdueFine = _fineService.CalculateOverdueFine(effectiveDue, now);
+                string? paymentStatus = overdueFine > 0 ? "Unpaid" : null;
+                string returnStatus = "Returned";
 
                 // THAO TÁC NGUYÊN TỬ CÓ ĐIỀU KIỆN [IsReturned] = 0
-                // Chỉ cập nhật nếu cuốn sách này CHƯA TỪNG được hoàn kho
+                // Chỉ cập nhật nếu cuốn sách này CHƯA TỪNG được hoàn kho / báo mất / báo hỏng
                 int updated = _context.Database.ExecuteSqlInterpolated(
-                    $"UPDATE [dbo].[tblBorrowDetail] SET [IsReturned] = 1, [ReturnDate] = {now}, [Note] = {returnNote} WHERE [DetailID] = {detailId} AND [IsReturned] = 0"
+                    $@"UPDATE [dbo].[tblBorrowDetail]
+                       SET [IsReturned] = 1,
+                           [ReturnStatus] = {returnStatus},
+                           [ReturnDate] = {now},
+                           [FineAmount] = {overdueFine},
+                           [FinePaymentStatus] = {paymentStatus},
+                           [Note] = {returnNote},
+                           [ProcessedByUserID] = {adminId},
+                           [ProcessedByName] = {adminName}
+                       WHERE [DetailID] = {detailId} AND [IsReturned] = 0"
                 );
 
                 if (updated == 0)
                 {
-                    // Đã được hoàn kho trước đó -> Rollback, không hoàn kho lần 2 (Idempotency)
+                    // Đã được xử lý trước đó -> Rollback, không hoàn kho/tính phạt lần 2 (Idempotency)
                     transaction.Rollback();
-                    TempData["Error"] = "Bản sách này đã được hoàn kho trước đó! Không thể hoàn kho lặp lại.";
+                    TempData["Error"] = "Bản sách này đã được xử lý trước đó! Không thể hoàn kho lặp lại.";
                     return RedirectToAction(nameof(Detail), new { id = ticketId });
                 }
 
@@ -458,27 +482,21 @@ namespace LibraryManagement.Areas.Admin.Controllers
                     $"UPDATE [dbo].[tblBook] SET [AvailableQuantity] = [AvailableQuantity] + 1 WHERE [BookID] = {bookId}"
                 );
 
-                // Kiểm tra trạng thái toàn bộ phiếu mượn
-                var allDetails = _context.BorrowDetails.Where(d => d.TicketID == ticketId).ToList();
-                // Đồng bộ trạng thái cuốn vừa trả
-                detail.IsReturned = true;
+                // Đọc lại chi tiết mới nhất từ DB để xác định trạng thái tổng hợp của phiếu
+                var allDetails = _context.BorrowDetails.AsNoTracking().Where(d => d.TicketID == ticketId).ToList();
 
                 var ticket = _context.BorrowTickets.Find(ticketId);
                 if (ticket != null)
                 {
-                    bool allReturned = allDetails.All(d => d.DetailID == detailId || d.IsReturned);
-                    if (allReturned)
+                    bool allProcessed = allDetails.All(d => d.IsReturned);
+                    ticket.Status = _fineService.ResolveTicketStatus(allDetails, ticket.Status);
+                    if (allProcessed)
                     {
-                        ticket.Status = "Đã trả";
                         ticket.ReturnDate = now;
                         if (string.IsNullOrWhiteSpace(ticket.ReturnCode))
                         {
                             ticket.ReturnCode = $"PT{ticket.TicketID:D4}";
                         }
-                    }
-                    else
-                    {
-                        ticket.Status = "Trả một phần";
                     }
                     _context.BorrowTickets.Update(ticket);
                     _context.SaveChanges();
@@ -486,7 +504,10 @@ namespace LibraryManagement.Areas.Admin.Controllers
 
                 transaction.Commit();
                 var book = _context.Books.Find(bookId);
-                TempData["Success"] = $"Đã hoàn kho thành công cuốn sách [{book?.Code ?? "MS"}] và tăng lại 1 tồn kho!";
+                string fineMsg = overdueFine > 0
+                    ? $" Phát sinh phạt quá hạn {overdueDays} ngày: {overdueFine:N0} VNĐ (Chưa nộp)."
+                    : " Trả đúng hạn, không phát sinh tiền phạt.";
+                TempData["Success"] = $"Đã hoàn kho thành công cuốn sách [{book?.Code ?? "MS"}] và tăng lại 1 tồn kho!{fineMsg}";
             }
             catch (Exception ex)
             {
@@ -515,24 +536,41 @@ namespace LibraryManagement.Areas.Admin.Controllers
                 return RedirectToAction(nameof(Detail), new { id });
             }
 
+            var (adminId, adminName) = GetCurrentAdminInfo();
+
             using var transaction = _context.Database.BeginTransaction();
             try
             {
                 DateTime now = DateTime.Now;
-                var unreturnedDetails = _context.BorrowDetails.Where(d => d.TicketID == id && !d.IsReturned).ToList();
+                var unreturnedDetails = _context.BorrowDetails.AsNoTracking().Where(d => d.TicketID == id && !d.IsReturned).ToList();
 
                 if (unreturnedDetails.Count == 0)
                 {
-                    TempData["Error"] = "Tất cả các bản sách trong phiếu này đã được hoàn kho trước đó!";
+                    TempData["Error"] = "Tất cả các bản sách trong phiếu này đã được xử lý trước đó!";
                     return RedirectToAction(nameof(Detail), new { id });
                 }
 
                 int countReturned = 0;
+                decimal totalFineAdded = 0;
+                string returnStatus = "Returned";
                 foreach (var d in unreturnedDetails)
                 {
+                    DateTime effectiveDue = _fineService.GetEffectiveDueDate(d, ticket);
+                    decimal overdueFine = _fineService.CalculateOverdueFine(effectiveDue, now);
+                    string? paymentStatus = overdueFine > 0 ? "Unpaid" : null;
+
                     // CẬP NHẬT NGUYÊN TỬ CÓ ĐIỀU KIỆN: Chỉ cập nhật khi IsReturned = 0
                     int updated = _context.Database.ExecuteSqlInterpolated(
-                        $"UPDATE [dbo].[tblBorrowDetail] SET [IsReturned] = 1, [ReturnDate] = {now}, [Note] = {returnNote} WHERE [DetailID] = {d.DetailID} AND [IsReturned] = 0"
+                        $@"UPDATE [dbo].[tblBorrowDetail]
+                           SET [IsReturned] = 1,
+                               [ReturnStatus] = {returnStatus},
+                               [ReturnDate] = {now},
+                               [FineAmount] = {overdueFine},
+                               [FinePaymentStatus] = {paymentStatus},
+                               [Note] = {returnNote},
+                               [ProcessedByUserID] = {adminId},
+                               [ProcessedByName] = {adminName}
+                           WHERE [DetailID] = {d.DetailID} AND [IsReturned] = 0"
                     );
 
                     if (updated > 0)
@@ -542,21 +580,29 @@ namespace LibraryManagement.Areas.Admin.Controllers
                             $"UPDATE [dbo].[tblBook] SET [AvailableQuantity] = [AvailableQuantity] + 1 WHERE [BookID] = {d.BookID}"
                         );
                         countReturned++;
+                        totalFineAdded += overdueFine;
                     }
                 }
 
-                // Cập nhật trạng thái phiếu mượn sang hoàn tất
-                ticket.Status = "Đã trả";
-                ticket.ReturnDate = now;
-                if (string.IsNullOrWhiteSpace(ticket.ReturnCode))
+                // Cập nhật trạng thái tổng hợp của phiếu dựa trên toàn bộ chi tiết sách
+                var allDetails = _context.BorrowDetails.AsNoTracking().Where(d => d.TicketID == id).ToList();
+                ticket.Status = _fineService.ResolveTicketStatus(allDetails, ticket.Status);
+                if (allDetails.All(d => d.IsReturned))
                 {
-                    ticket.ReturnCode = $"PT{ticket.TicketID:D4}";
+                    ticket.ReturnDate = now;
+                    if (string.IsNullOrWhiteSpace(ticket.ReturnCode))
+                    {
+                        ticket.ReturnCode = $"PT{ticket.TicketID:D4}";
+                    }
                 }
                 _context.BorrowTickets.Update(ticket);
                 _context.SaveChanges();
 
                 transaction.Commit();
-                TempData["Success"] = $"Hoàn kho thành công {countReturned} bản sách! Đã cấp Mã trả sách: [{ticket.ReturnCode}].";
+                string fineMsg = totalFineAdded > 0
+                    ? $" Tổng phạt quá hạn phát sinh: {totalFineAdded:N0} VNĐ (Chưa nộp)."
+                    : " Không phát sinh tiền phạt quá hạn.";
+                TempData["Success"] = $"Hoàn kho thành công {countReturned} bản sách! Mã trả sách: [{ticket.ReturnCode}].{fineMsg}";
             }
             catch (Exception ex)
             {
@@ -704,24 +750,41 @@ namespace LibraryManagement.Areas.Admin.Controllers
                 return RedirectToAction(nameof(PendingRequests));
             }
 
+            var (adminId, adminName) = GetCurrentAdminInfo();
+
             using var transaction = _context.Database.BeginTransaction();
             try
             {
                 DateTime now = DateTime.Now;
-                var unreturnedDetails = _context.BorrowDetails.Where(d => d.TicketID == id && !d.IsReturned).ToList();
+                var unreturnedDetails = _context.BorrowDetails.AsNoTracking().Where(d => d.TicketID == id && !d.IsReturned).ToList();
 
                 if (unreturnedDetails.Count == 0)
                 {
-                    TempData["Error"] = "Tất cả các bản sách trong phiếu này đã được hoàn kho trước đó!";
+                    TempData["Error"] = "Tất cả các bản sách trong phiếu này đã được xử lý trước đó!";
                     return RedirectToAction(nameof(PendingRequests));
                 }
 
                 int countReturned = 0;
+                decimal totalFineAdded = 0;
+                string returnStatus = "Returned";
                 foreach (var d in unreturnedDetails)
                 {
+                    DateTime effectiveDue = _fineService.GetEffectiveDueDate(d, ticket);
+                    decimal overdueFine = _fineService.CalculateOverdueFine(effectiveDue, now);
+                    string? paymentStatus = overdueFine > 0 ? "Unpaid" : null;
+
                     // CẬP NHẬT NGUYÊN TỬ CÓ ĐIỀU KIỆN [IsReturned] = 0
                     int updated = _context.Database.ExecuteSqlInterpolated(
-                        $"UPDATE [dbo].[tblBorrowDetail] SET [IsReturned] = 1, [ReturnDate] = {now}, [Note] = {returnNote} WHERE [DetailID] = {d.DetailID} AND [IsReturned] = 0"
+                        $@"UPDATE [dbo].[tblBorrowDetail]
+                           SET [IsReturned] = 1,
+                               [ReturnStatus] = {returnStatus},
+                               [ReturnDate] = {now},
+                               [FineAmount] = {overdueFine},
+                               [FinePaymentStatus] = {paymentStatus},
+                               [Note] = {returnNote},
+                               [ProcessedByUserID] = {adminId},
+                               [ProcessedByName] = {adminName}
+                           WHERE [DetailID] = {d.DetailID} AND [IsReturned] = 0"
                     );
 
                     if (updated > 0)
@@ -731,15 +794,20 @@ namespace LibraryManagement.Areas.Admin.Controllers
                             $"UPDATE [dbo].[tblBook] SET [AvailableQuantity] = [AvailableQuantity] + 1 WHERE [BookID] = {d.BookID}"
                         );
                         countReturned++;
+                        totalFineAdded += overdueFine;
                     }
                 }
 
-                // Cập nhật trạng thái phiếu mượn sang hoàn tất
-                ticket.Status = "Đã trả";
-                ticket.ReturnDate = now;
-                if (string.IsNullOrWhiteSpace(ticket.ReturnCode))
+                // Cập nhật trạng thái tổng hợp của phiếu mượn
+                var allDetails = _context.BorrowDetails.AsNoTracking().Where(d => d.TicketID == id).ToList();
+                ticket.Status = _fineService.ResolveTicketStatus(allDetails, ticket.Status);
+                if (allDetails.All(d => d.IsReturned))
                 {
-                    ticket.ReturnCode = $"PT{ticket.TicketID:D4}";
+                    ticket.ReturnDate = now;
+                    if (string.IsNullOrWhiteSpace(ticket.ReturnCode))
+                    {
+                        ticket.ReturnCode = $"PT{ticket.TicketID:D4}";
+                    }
                 }
                 if (!string.IsNullOrWhiteSpace(returnNote))
                 {
@@ -750,7 +818,10 @@ namespace LibraryManagement.Areas.Admin.Controllers
                 _context.SaveChanges();
 
                 transaction.Commit();
-                TempData["Success"] = $"Xác nhận trả sách thành công! Đã hoàn kho {countReturned} cuốn sách cho phiếu [{ticket.Code}] và cấp Mã trả sách: [{ticket.ReturnCode}].";
+                string fineMsg = totalFineAdded > 0
+                    ? $" Tổng phạt quá hạn: {totalFineAdded:N0} VNĐ (Chưa nộp)."
+                    : " Không phát sinh tiền phạt.";
+                TempData["Success"] = $"Xác nhận trả sách thành công! Đã hoàn kho {countReturned} cuốn sách cho phiếu [{ticket.Code}].{fineMsg}";
             }
             catch (Exception ex)
             {
@@ -759,6 +830,166 @@ namespace LibraryManagement.Areas.Admin.Controllers
             }
 
             return RedirectToAction(nameof(PendingRequests));
+        }
+
+        // 11. BÁO MẤT HOẶC BÁO HỎNG TỪNG CUỐN SÁCH (GIẢM Quantity ĐI 1, KHÔNG TĂNG AvailableQuantity)
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [Authorize(Roles = "Admin,Librarian")]
+        public IActionResult ReportLostOrDamaged(int detailId, string incidentType, decimal compensationAmount = 0, string? note = null)
+        {
+            if (incidentType != "Lost" && incidentType != "Damaged")
+            {
+                TempData["Error"] = "Loại sự cố không hợp lệ (chỉ chấp nhận Báo mất hoặc Báo hỏng).";
+                return RedirectToAction(nameof(Index));
+            }
+
+            if (compensationAmount < 0)
+            {
+                TempData["Error"] = "Tiền bồi thường không được là số âm.";
+                var errDetail = _context.BorrowDetails.AsNoTracking().FirstOrDefault(d => d.DetailID == detailId);
+                return errDetail != null
+                    ? RedirectToAction(nameof(Detail), new { id = errDetail.TicketID })
+                    : RedirectToAction(nameof(Index));
+            }
+
+            var detail = _context.BorrowDetails.Find(detailId);
+            if (detail == null)
+            {
+                TempData["Error"] = "Không tìm thấy chi tiết sách cần xử lý!";
+                return RedirectToAction(nameof(Index));
+            }
+
+            int ticketId = detail.TicketID;
+            long bookId = detail.BookID;
+            var ticketCheck = _context.BorrowTickets.AsNoTracking().FirstOrDefault(t => t.TicketID == ticketId);
+            if (!CanReturnTicket(ticketCheck))
+            {
+                TempData["Error"] = $"Không thể báo mất/hỏng vì phiếu [{ticketCheck?.Code ?? $"PM{ticketId:D4}"}] đang ở trạng thái '{ticketCheck?.Status ?? "không hợp lệ"}'.";
+                return RedirectToAction(nameof(Detail), new { id = ticketId });
+            }
+
+            var (adminId, adminName) = GetCurrentAdminInfo();
+            string incidentLabel = incidentType == "Lost" ? "Mất sách" : "Hỏng sách";
+            string finalNote = string.IsNullOrWhiteSpace(note)
+                ? $"[{incidentLabel}] Ghi nhận bởi {adminName}"
+                : $"[{incidentLabel}] {note.Trim()}";
+            string? paymentStatus = compensationAmount > 0 ? "Unpaid" : null;
+
+            using var transaction = _context.Database.BeginTransaction();
+            try
+            {
+                DateTime now = DateTime.Now;
+
+                // Cập nhật nguyên tử chỉ khi sách chưa được xử lý (IsReturned = 0)
+                int updated = _context.Database.ExecuteSqlInterpolated(
+                    $@"UPDATE [dbo].[tblBorrowDetail]
+                       SET [IsReturned] = 1,
+                           [ReturnStatus] = {incidentType},
+                           [ReturnDate] = {now},
+                           [FineAmount] = 0,
+                           [CompensationAmount] = {compensationAmount},
+                           [FinePaymentStatus] = {paymentStatus},
+                           [Note] = {finalNote},
+                           [ProcessedByUserID] = {adminId},
+                           [ProcessedByName] = {adminName}
+                       WHERE [DetailID] = {detailId} AND [IsReturned] = 0"
+                );
+
+                if (updated == 0)
+                {
+                    transaction.Rollback();
+                    TempData["Error"] = "Cuốn sách này đã được xử lý trước đó! Không thể báo mất/hỏng lặp lại.";
+                    return RedirectToAction(nameof(Detail), new { id = ticketId });
+                }
+
+                // Giảm tổng số lượng sách vật lý (Quantity) đi 1; KHÔNG tăng AvailableQuantity
+                int bookUpdated = _context.Database.ExecuteSqlInterpolated(
+                    $"UPDATE [dbo].[tblBook] SET [Quantity] = [Quantity] - 1 WHERE [BookID] = {bookId} AND [Quantity] > 0"
+                );
+                if (bookUpdated == 0)
+                {
+                    throw new InvalidOperationException("Không thể giảm tổng số lượng sách vì số lượng hiện tại bằng 0.");
+                }
+
+                // Cập nhật trạng thái tổng hợp của phiếu
+                var allDetails = _context.BorrowDetails.AsNoTracking().Where(d => d.TicketID == ticketId).ToList();
+                var ticket = _context.BorrowTickets.Find(ticketId);
+                if (ticket != null)
+                {
+                    ticket.Status = _fineService.ResolveTicketStatus(allDetails, ticket.Status);
+                    if (allDetails.All(d => d.IsReturned))
+                    {
+                        ticket.ReturnDate = now;
+                        if (string.IsNullOrWhiteSpace(ticket.ReturnCode))
+                        {
+                            ticket.ReturnCode = $"PT{ticket.TicketID:D4}";
+                        }
+                    }
+                    _context.BorrowTickets.Update(ticket);
+                    _context.SaveChanges();
+                }
+
+                transaction.Commit();
+                var book = _context.Books.Find(bookId);
+                string compMsg = compensationAmount > 0
+                    ? $" Tiền bồi thường: {compensationAmount:N0} VNĐ (Chưa nộp)."
+                    : "";
+                TempData["Success"] = $"Đã ghi nhận [{incidentLabel}] cho sách [{book?.Code ?? "MS"}]. Đã giảm tổng số lượng kho (Quantity) đi 1.{compMsg}";
+            }
+            catch (Exception ex)
+            {
+                transaction.Rollback();
+                TempData["Error"] = $"Lỗi khi xử lý báo mất/hỏng: {ex.Message}";
+            }
+
+            return RedirectToAction(nameof(Detail), new { id = ticketId });
+        }
+
+        // 12. XÁC NHẬN ĐÃ THU TIỀN PHẠT / TIỀN BỒI THƯỜNG (THỦ CÔNG, CHỐNG THU TRÙNG)
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [Authorize(Roles = "Admin,Librarian")]
+        public IActionResult ConfirmFinePayment(int detailId)
+        {
+            var detail = _context.BorrowDetails.AsNoTracking().FirstOrDefault(d => d.DetailID == detailId);
+            if (detail == null)
+            {
+                TempData["Error"] = "Không tìm thấy chi tiết khoản phạt!";
+                return RedirectToAction(nameof(Index));
+            }
+
+            if (detail.TotalCharge <= 0)
+            {
+                TempData["Error"] = "Cuốn sách này không phát sinh tiền phạt hoặc bồi thường.";
+                return RedirectToAction(nameof(Detail), new { id = detail.TicketID });
+            }
+
+            var (adminId, adminName) = GetCurrentAdminInfo();
+            DateTime now = DateTime.Now;
+            string paidStatus = "Paid";
+
+            int updated = _context.Database.ExecuteSqlInterpolated(
+                $@"UPDATE [dbo].[tblBorrowDetail]
+                   SET [FinePaymentStatus] = {paidStatus},
+                       [FinePaidDate] = {now},
+                       [FineCollectedByUserID] = {adminId},
+                       [FineCollectedByName] = {adminName}
+                   WHERE [DetailID] = {detailId}
+                     AND ([FineAmount] + [CompensationAmount]) > 0
+                     AND ([FinePaymentStatus] IS NULL OR [FinePaymentStatus] <> 'Paid')"
+            );
+
+            if (updated == 0)
+            {
+                TempData["Error"] = "Khoản phạt này đã được xác nhận thu tiền trước đó!";
+            }
+            else
+            {
+                TempData["Success"] = $"Đã xác nhận thu {detail.TotalCharge:N0} VNĐ bởi {adminName} lúc {now:dd/MM/yyyy HH:mm}.";
+            }
+
+            return RedirectToAction(nameof(Detail), new { id = detail.TicketID });
         }
 
         // ==================== END NEW ====================

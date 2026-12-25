@@ -7,6 +7,10 @@
     var ticketDetails = ViewBag.TicketDetails as Dictionary<int, List<tblBorrowDetail>> ?? new Dictionary<int, List<tblBorrowDetail>>();
     var books = ViewBag.Books as Dictionary<long, tblBook> ?? new Dictionary<long, tblBook>();
     var overdueBooks = ViewBag.OverdueBooks as List<ReaderOverdueBookVM> ?? new List<ReaderOverdueBookVM>();
+    decimal totalOverdueFine = ViewBag.TotalOverdueFine is decimal tof ? tof : 0m;
+    decimal totalCompensation = ViewBag.TotalCompensation is decimal tc ? tc : 0m;
+    decimal totalUnpaidFine = ViewBag.TotalUnpaidFine is decimal tuf ? tuf : 0m;
+    decimal totalPaidFine = ViewBag.TotalPaidFine is decimal tpf ? tpf : 0m;
 }
 
 <div class="page-banner-header">
@@ -126,9 +130,15 @@
         </a>
     </div>
     <div class="col-6 col-md-3">
-        <div class="stat-card-modern">
-            <div class="stat-card-number text-success">@Model.Count(t => t.Status == "Đã trả")</div>
-            <div class="stat-card-label">Đã hoàn trả</div>
+        <div class="stat-card-modern @(totalUnpaidFine > 0 ? "border border-danger-subtle bg-danger-subtle bg-opacity-10" : "")">
+            <div class="stat-card-number @(totalUnpaidFine > 0 ? "text-danger" : "text-success")" style="font-size: 1.45rem;">@totalUnpaidFine.ToString("N0")đ</div>
+            <div class="stat-card-label">Tiền phạt chưa nộp</div>
+            @if (totalOverdueFine > 0 || totalCompensation > 0)
+            {
+                <div class="small text-muted mt-1" style="font-size: 11px;">
+                    Quá hạn: @totalOverdueFine.ToString("N0")đ &bull; Bồi thường: @totalCompensation.ToString("N0")đ
+                </div>
+            }
         </div>
     </div>
 </div>
@@ -245,6 +255,7 @@
                         <th>Ngày mượn</th>
                         <th>Hạn trả</th>
                         <th>Trạng thái</th>
+                        <th>Phạt / Bồi thường</th>
                         <th>Mã trả</th>
                         <th class="text-end">Thao tác</th>
                     </tr>
@@ -254,10 +265,14 @@
                     {
                         ticketDetails.TryGetValue(t.TicketID, out var details);
                         bool canReturn = t.Status == "Đang mượn" || t.Status == "Trả một phần" || t.Status == "Quá hạn";
-                        bool isTicketOverdue = t.Status != "Đã trả" && t.Status != "Từ chối" && t.Status != "Đã hủy" && t.Status != "Pending"
+                        bool isTicketOverdue = t.Status != "Đã trả" && t.Status != "Mất" && t.Status != "Hỏng" && t.Status != "Hoàn tất (Có mất/hỏng)" && t.Status != "Từ chối" && t.Status != "Đã hủy" && t.Status != "Pending"
                                                && t.DueDate.Date < DateTime.Today
                                                && (details?.Any(d => !d.IsReturned) ?? false);
                         int ticketOverdueDays = isTicketOverdue ? Math.Max(1, (DateTime.Today - t.DueDate.Date).Days) : 0;
+                        decimal ticketFine = details != null ? details.Sum(d => d.FineAmount) : 0m;
+                        decimal ticketComp = details != null ? details.Sum(d => d.CompensationAmount) : 0m;
+                        decimal ticketTotalCharge = ticketFine + ticketComp;
+                        bool hasUnpaid = details != null && details.Any(d => d.EffectivePaymentStatus == "Unpaid");
 
                         <tr class="@(isTicketOverdue ? "table-danger bg-opacity-10" : "")">
                             <td><span class="badge" style="background: #eef2ff; color: #4338ca;">@t.Code</span></td>
@@ -267,15 +282,30 @@
                                     foreach (var d in details)
                                     {
                                         books.TryGetValue(d.BookID, out var bk);
-                                        <div class="small fw-medium">
+                                        <div class="small fw-medium mb-1">
                                             • @(bk?.Title ?? $"Sách #{d.BookID}")
-                                            @if (d.IsReturned)
+                                            @if (d.EffectiveReturnStatus == "Returned")
                                             {
                                                 <span class="badge bg-success-subtle text-success ms-1">Đã trả</span>
+                                            }
+                                            else if (d.EffectiveReturnStatus == "Lost")
+                                            {
+                                                <span class="badge bg-dark-subtle text-dark ms-1">Mất</span>
+                                            }
+                                            else if (d.EffectiveReturnStatus == "Damaged")
+                                            {
+                                                <span class="badge bg-danger-subtle text-danger ms-1">Hỏng</span>
                                             }
                                             else if (isTicketOverdue)
                                             {
                                                 <span class="badge bg-danger-subtle text-danger ms-1">Quá hạn chưa trả</span>
+                                            }
+                                            @if (d.TotalCharge > 0)
+                                            {
+                                                <span class="badge @(d.EffectivePaymentStatus == "Paid" ? "bg-success-subtle text-success" : "bg-danger-subtle text-danger") ms-1" style="font-size: 10.5px;">
+                                                    @(d.FineAmount > 0 ? $"Phạt {d.FineAmount:N0}đ" : "")@(d.FineAmount > 0 && d.CompensationAmount > 0 ? " + " : "")@(d.CompensationAmount > 0 ? $"Bồi thường {d.CompensationAmount:N0}đ" : "")
+                                                    (@(d.EffectivePaymentStatus == "Paid" ? "Đã nộp" : "Chưa nộp"))
+                                                </span>
                                             }
                                         </div>
                                     }
@@ -294,6 +324,9 @@
                                     string pBadgeClass = t.Status switch
                                     {
                                         "Đã trả" => "bg-success-subtle text-success",
+                                        "Mất" => "bg-dark-subtle text-dark",
+                                        "Hỏng" => "bg-danger-subtle text-danger",
+                                        "Hoàn tất (Có mất/hỏng)" => "bg-danger-subtle text-danger",
                                         "Chờ duyệt trả" => "bg-warning-subtle text-warning-emphasis",
                                         "Pending" => "bg-warning-subtle text-warning-emphasis",
                                         "Đã hủy" => "bg-secondary-subtle text-secondary",
@@ -305,6 +338,19 @@
                                 <span class="badge rounded-pill @pBadgeClass px-3 py-1">
                                     @pStatusText
                                 </span>
+                            </td>
+                            <td class="small">
+                                @if (ticketTotalCharge > 0)
+                                {
+                                    <div class="fw-semibold @(hasUnpaid ? "text-danger" : "text-success")">@ticketTotalCharge.ToString("N0")đ</div>
+                                    <span class="badge @(hasUnpaid ? "bg-danger-subtle text-danger" : "bg-success-subtle text-success")" style="font-size: 10.5px;">
+                                        @(hasUnpaid ? "Chưa nộp" : "Đã nộp")
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">0đ</span>
+                                }
                             </td>
                             <td>@t.DisplayReturnCode</td>
                             <td class="text-end">

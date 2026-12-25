@@ -229,9 +229,25 @@
 
                                                 <!-- Trạng thái -->
                                                 <td class="text-center">
+                                                    @{
+                                                        decimal ticketTotalCharge = details != null ? details.Sum(d => d.TotalCharge) : 0;
+                                                        decimal ticketUnpaidCharge = details != null ? details.Where(d => d.EffectivePaymentStatus == "Unpaid").Sum(d => d.TotalCharge) : 0;
+                                                    }
                                                     @if (item.Status == "Đã trả")
                                                     {
                                                         <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-1">Đã trả sách</span>
+                                                    }
+                                                    else if (item.Status == "Mất")
+                                                    {
+                                                        <span class="badge bg-dark-subtle text-dark border border-dark-subtle rounded-pill px-3 py-1">Mất</span>
+                                                    }
+                                                    else if (item.Status == "Hỏng")
+                                                    {
+                                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-1">Hỏng</span>
+                                                    }
+                                                    else if (item.Status == "Hoàn tất (Có mất/hỏng)")
+                                                    {
+                                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-1">Hoàn tất (Có mất/hỏng)</span>
                                                     }
                                                     else if (item.Status == "Chờ duyệt trả")
                                                     {
@@ -263,6 +279,19 @@
                                                     else
                                                     {
                                                         <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1">Đang mượn</span>
+                                                    }
+                                                    @if (ticketTotalCharge > 0)
+                                                    {
+                                                        <div class="mt-1">
+                                                            @if (ticketUnpaidCharge > 0)
+                                                            {
+                                                                <span class="badge bg-danger text-white" style="font-size: 10.5px;">Phạt chưa nộp: @ticketUnpaidCharge.ToString("N0")đ</span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 10.5px;">Đã thu phạt: @ticketTotalCharge.ToString("N0")đ</span>
+                                                            }
+                                                        </div>
                                                     }
                                                 </td>
 
